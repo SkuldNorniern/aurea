@@ -7,6 +7,7 @@ use super::sequence::Sequence;
 use super::tables::NOISE;
 use crate::Error;
 use crate::common::picture::{Plane, filled};
+use crate::common::sample::Sample;
 
 /// Samples of a patch of noise, and across each piece cut from it.
 const PATCH: (usize, usize) = (82, 73);
@@ -43,10 +44,10 @@ struct Look<'a> {
 }
 
 /// Puts the grain the header tells on the planes.
-pub(super) fn add(
+pub(super) fn add<S: Sample>(
     sequence: &Sequence,
     header: &FrameHeader,
-    planes: &mut [Plane],
+    planes: &mut [Plane<S>],
 ) -> Result<(), Error> {
     /// The matrix of pictures that are not YUV.
     const NO_MATRIX: u8 = 0;
@@ -99,8 +100,8 @@ pub(super) fn add(
         for row in 0..height {
             let samples = luma.row_mut(0, row, width);
             for (sample, &noise) in samples.iter_mut().zip(image.row(row)) {
-                let strength = look.strength(&table, (*sample).into());
-                *sample = look.mix(*sample, strength, noise, 0);
+                let strength = look.strength(&table, sample.value());
+                *sample = S::of(look.mix(sample.value(), strength, noise, 0));
             }
         }
     }
@@ -288,11 +289,11 @@ impl Look<'_> {
         self.clip((old * first + new * second + 16) >> 5)
     }
 
-    fn add_chroma(
+    fn add_chroma<S: Sample>(
         &self,
         chroma: &ChromaGrain,
-        (plane, image): (&mut Plane, &Patch),
-        luma: &Plane,
+        (plane, image): (&mut Plane<S>, &Patch),
+        luma: &Plane<S>,
         (luma_width, (width, height)): (usize, (usize, usize)),
     ) {
         let grain = self.grain;
@@ -307,17 +308,18 @@ impl Look<'_> {
             let samples = plane.row_mut(0, row, width);
             for (x, (sample, &noise)) in samples.iter_mut().zip(image.row(row)).enumerate() {
                 let left = x << across;
-                let mut near = i32::from(luma[left]);
+                let mut near = luma[left].value();
                 if across > 0 {
                     let right = luma[(left + 1).min(luma_width - 1)];
-                    near = (near + i32::from(right) + 1) >> 1;
+                    near = (near + right.value() + 1) >> 1;
                 }
                 if !grain.chroma_from_luma {
-                    let sum = near * chroma.luma_factor + i32::from(*sample) * chroma.factor;
+                    let sum = near * chroma.luma_factor + sample.value() * chroma.factor;
                     let sum = (sum >> 6) + (chroma.offset << self.more);
                     near = sum.clamp(0, (256 << self.more) - 1);
                 }
-                *sample = self.mix(*sample, self.strength(&table, near), noise, 1);
+                let strength = self.strength(&table, near);
+                *sample = S::of(self.mix(sample.value(), strength, noise, 1));
             }
         }
     }
@@ -330,11 +332,11 @@ impl Look<'_> {
         table[at] + (((table[at + 1] - table[at]) * part + half) >> self.more)
     }
 
-    fn mix(&self, sample: u16, strength: i32, noise: i32, kind: usize) -> u16 {
+    fn mix(&self, sample: i32, strength: i32, noise: i32, kind: usize) -> i32 {
         let shift = self.grain.scaling;
         let noise = (strength * noise + (1 << (shift - 1))) >> shift;
         let (least, most) = self.range[kind];
-        (i32::from(sample) + noise).clamp(least, most) as u16
+        (sample + noise).clamp(least, most)
     }
 }
 

@@ -2,11 +2,13 @@
 
 use alloc::vec::Vec;
 
+use super::planes::{Planes, with_planes};
 use super::tone::Tone;
 use super::{Color, Layout, Still};
 use crate::common::crew::{each, threads};
 use crate::common::lane::{Lane, Samples, Short};
-use crate::common::picture::{filled, zeroed};
+use crate::common::picture::{Plane, filled, zeroed};
+use crate::common::sample::Sample;
 use crate::{Error, YuvMatrix, YuvTransfer};
 
 /// Bits of the samples when they are turned to colours, whatever the picture has.
@@ -122,14 +124,16 @@ pub(super) fn convert_into(still: &Still, pixels: &mut [u8]) -> Result<(), Error
     let rows = height.div_ceil(threads).max(1);
     let jobs = pixels.chunks_mut(rows * width * 4).enumerate().collect();
     each(jobs, threads, |(at, pixels)| {
-        convert_rows(still, (&factors, tone.as_ref()), at * rows, pixels)
+        let how = (&factors, tone.as_ref());
+        with_planes!(&*still.planes, planes => convert_rows(still, planes, how, at * rows, pixels))
     })?;
     Ok(())
 }
 
 /// Converts the rows from `first` on, as many as `pixels` has.
-fn convert_rows(
+fn convert_rows<S: Sample>(
     still: &Still,
+    planes: &[Plane<S>],
     (factors, tone): (&Factors, Option<&Tone>),
     first: usize,
     pixels: &mut [u8],
@@ -144,10 +148,12 @@ fn convert_rows(
     for (at, out) in pixels.chunks_mut(4 * width).enumerate() {
         let y = first + at;
         for (at, chroma) in chroma.iter_mut().enumerate() {
-            chroma.fill(still, at + 1, y);
+            if let Some(plane) = planes.get(at + 1) {
+                chroma.fill(still, plane, y);
+            }
         }
-        for (out, sample) in luma.iter_mut().zip(still.planes[0].row(0, y, width)) {
-            *out = sample << more;
+        for (out, sample) in luma.iter_mut().zip(planes[0].row(0, y, width)) {
+            *out = (sample.value() as u16) << more;
         }
         let [cb, cr] = [&chroma[0].row, &chroma[1].row].map(|row| row.as_chunks().0);
         let samples = luma.as_chunks().0.iter().zip(cb.iter().zip(cr));
@@ -185,11 +191,8 @@ impl Upsampled {
     }
 
     /// Reads what a row of pixels has, samples by how near they are: 3 to 1 in each direction.
-    fn fill(&mut self, still: &Still, plane: usize, y: usize) {
-        let Some(from) = still.planes.get(plane) else {
-            return;
-        };
-        let (width, height) = still.plane_size(plane);
+    fn fill<S: Sample>(&mut self, still: &Still, from: &Plane<S>, y: usize) {
+        let (width, height) = still.plane_size(1);
         let (across, down) = still.layout.shifts();
         let near = y >> down;
         let far = match (down, y & 1) {
@@ -198,6 +201,7 @@ impl Upsampled {
             _ => (near + 1).min(height - 1),
         };
         let rows = from.row(0, near, width).iter().zip(from.row(0, far, width));
+        let rows = rows.map(|(near, far)| (near.value() as u16, far.value() as u16));
         // sums of 16 samples to the bits wanted
         let less = still.depth + 4 - DEPTH;
         let half = (1 << less) >> 1;
@@ -224,7 +228,6 @@ impl Upsampled {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::picture::Plane;
     use alloc::sync::Arc;
     use alloc::vec;
 
@@ -240,7 +243,7 @@ mod tests {
             depth,
             layout,
             color,
-            planes: Arc::new(planes.collect()),
+            planes: Arc::new(Planes::Deep(planes.collect())),
         }
     }
 
@@ -279,7 +282,7 @@ mod tests {
         let part = |luma| flat(Layout::Yuv444, 8, Color::default(), [luma, 0, 0]);
         let parts = [part(1), part(2), part(3), part(4)];
         let joined = Still::join(&parts, 2, (5, 4)).unwrap();
-        let rows: Vec<_> = joined.rows(0).map(<[u16]>::to_vec).collect();
+        let rows: Vec<_> = joined.rows::<u16>(0).map(<[u16]>::to_vec).collect();
         assert_eq!(rows[..3], vec![vec![1, 1, 1, 2, 2]; 3]);
         assert_eq!(rows[3..], [[3, 3, 3, 4, 4]]);
         assert_eq!(Still::join(&parts, 2, (7, 4)).err(), Some(Error::Damaged));

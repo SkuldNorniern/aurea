@@ -2,8 +2,9 @@
 
 use super::block::Current;
 use super::paint::Painter;
+use super::planes::Stored;
 
-impl Painter<'_> {
+impl<S: Stored> Painter<'_, S> {
     /// Copies the samples, in a tile between those columns and rows.
     pub(super) fn copy(&mut self, current: &Current, [columns, rows]: [[usize; 2]; 2]) {
         let planes = if current.chroma { 3 } else { 1 };
@@ -29,14 +30,14 @@ impl Painter<'_> {
             let plane = &mut self.planes[plane];
             for y in 0..down.len {
                 let [first, second] = down.samples(y);
-                let mut line = [0; 128];
+                let mut line = [S::default(); 128];
                 for (x, out) in line[..across.len].iter_mut().enumerate() {
                     let [left, right] = across.samples(x);
-                    let sum = u32::from(*plane.at(left, first))
-                        + u32::from(*plane.at(right, first))
-                        + u32::from(*plane.at(left, second))
-                        + u32::from(*plane.at(right, second));
-                    *out = ((sum + 2) >> 2) as u16;
+                    let sum = plane.at(left, first).value()
+                        + plane.at(right, first).value()
+                        + plane.at(left, second).value()
+                        + plane.at(right, second).value();
+                    *out = S::of((sum + 2) >> 2);
                 }
                 plane
                     .row_mut(across.at, down.at + y, across.len)

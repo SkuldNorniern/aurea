@@ -12,7 +12,8 @@ use crate::common::crew::each;
 use crate::common::edge::{Limits, is_kept, is_steep, limits, narrow, smooth};
 use crate::common::grid::Grid;
 use crate::common::lane::{Lane, Samples, Short};
-use crate::common::picture::Rows;
+use crate::common::picture::{Plane, Rows};
+use crate::common::sample::Sample;
 
 /// The direction edges are crossed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,7 +23,11 @@ enum Way {
 }
 
 /// Filters every plane, all vertical edges before the horizontal ones.
-pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Error> {
+pub(super) fn deblock<S: Sample>(
+    settings: &Settings,
+    frame: &Frame,
+    all: &mut [Plane<S>],
+) -> Result<(), Error> {
     let levels = settings.header.filter.levels;
     if levels[..2] == [0; 2] {
         return Ok(());
@@ -31,7 +36,7 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Erro
     let depth = settings.sequence.depth;
     let threads = settings.threads;
     let mut planes = Vec::new();
-    for (at, plane) in frame.planes.iter_mut().enumerate() {
+    for (at, plane) in all.iter_mut().enumerate() {
         if at > 0 && levels[at + 1] == 0 {
             continue;
         }
@@ -115,7 +120,7 @@ impl Edges<'_> {
 
     /// Filters `count` rows of units, but for the edge above them. Edges of one direction are so far
     /// apart that their order does not matter.
-    fn filter(&self, plane: &mut Rows<'_>, count: usize) {
+    fn filter<S: Sample>(&self, plane: &mut Rows<'_, S>, count: usize) {
         let first = plane.first / 4;
         let (columns, rows) = self.units();
         let end = rows.min(first + count);
@@ -128,7 +133,7 @@ impl Edges<'_> {
     }
 
     /// Filters the vertical edges of one or two rows of units, from the left to the right.
-    fn filter_rows(&self, plane: &mut Rows<'_>, rows: Range<usize>, columns: usize) {
+    fn filter_rows<S: Sample>(&self, plane: &mut Rows<'_, S>, rows: Range<usize>, columns: usize) {
         // where the next edge of each row is
         let mut next = [columns; 2];
         next[..rows.len()].fill(0);
@@ -160,7 +165,7 @@ impl Edges<'_> {
     }
 
     /// Filters the horizontal edges above a row of units.
-    fn filter_row(&self, plane: &mut Rows<'_>, row: usize, columns: usize) {
+    fn filter_row<S: Sample>(&self, plane: &mut Rows<'_, S>, row: usize, columns: usize) {
         // one that may go with the next
         let mut last: Option<(usize, Edge)> = None;
         let mut column = 0;
@@ -213,9 +218,9 @@ impl Edges<'_> {
     }
 
     /// Filters two edges in a line, at once when they are alike.
-    fn filter_two(
+    fn filter_two<S: Sample>(
         &self,
-        plane: &mut Rows<'_>,
+        plane: &mut Rows<'_, S>,
         way: Way,
         places: [(usize, usize); 2],
         edges: [Option<Edge>; 2],
@@ -267,9 +272,9 @@ impl Edges<'_> {
     }
 
     /// Filters an edge that is 4 samples long for each of `levels`.
-    fn filter_edge(
+    fn filter_edge<S: Sample>(
         &self,
-        plane: &mut Rows<'_>,
+        plane: &mut Rows<'_, S>,
         way: Way,
         (column, row): (usize, usize),
         reach: Reach,
@@ -375,8 +380,8 @@ fn level(
 }
 
 /// Up to 8 lines of samples that cross an edge.
-struct Line<'a> {
-    samples: &'a mut [u16],
+struct Line<'a, S> {
+    samples: &'a mut [S],
     stride: usize,
     /// The first sample after the edge.
     at: usize,
@@ -384,7 +389,7 @@ struct Line<'a> {
     count: usize,
 }
 
-impl Line<'_> {
+impl<S: Sample> Line<'_, S> {
     /// Filters a horizontal edge by `N` rows, half of them above.
     #[inline(always)]
     fn down<const N: usize>(&mut self, reach: Reach, limits: &Limits<Short>) {
@@ -426,20 +431,20 @@ impl Line<'_> {
     fn load(&self, at: usize, count: usize) -> Short {
         let samples = &self.samples[at..at + count];
         if let Some(samples) = samples.first_chunk() {
-            return Short::load(samples);
+            return S::load(samples);
         }
         // the same ones again
-        Short::load(&array::from_fn(|at| samples[at % 4]))
+        S::load(&array::from_fn(|at| samples[at % 4]))
     }
 
     #[inline(always)]
     fn store(&mut self, at: usize, count: usize, lane: Short) {
         let samples = &mut self.samples[at..at + count];
         if let Some(samples) = samples.first_chunk_mut() {
-            return lane.store(samples);
+            return S::store(lane, samples);
         }
-        let mut whole = [0; 8];
-        lane.store(&mut whole);
+        let mut whole = [S::default(); 8];
+        S::store(lane, &mut whole);
         samples.copy_from_slice(&whole[..4]);
     }
 }

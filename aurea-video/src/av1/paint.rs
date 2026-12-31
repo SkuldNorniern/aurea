@@ -11,12 +11,12 @@ use super::canvas::Canvas;
 use super::frame::Settings;
 use super::inter;
 use super::mode::{Kernels, Mode};
+use super::planes::Stored;
 use super::predict::{Area, Direction, Predictor, signed_round};
 use super::queue::{Part, Read, Strip, Work, split};
 use super::transform::{Room, Target, add, add_flat, add_lossless};
 use crate::Error;
 use crate::common::crew::{Giver, Taker, pipe};
-use crate::common::lane::{Long, Short};
 use crate::common::picture::Plane;
 
 /// Columns of units that a row paints before it hands them on.
@@ -25,28 +25,28 @@ const COLUMNS: usize = 32;
 const COEFFICIENTS: usize = 32 * 32;
 
 /// The last samples of some columns of a row, in each plane.
-pub(super) struct Last {
+pub(super) struct Last<S> {
     /// In units of 4 samples of luma.
     columns: Range<usize>,
-    planes: Vec<Vec<u16>>,
+    planes: Vec<Vec<S>>,
 }
 
 /// A row of superblocks.
-pub(super) struct Row<'a> {
+pub(super) struct Row<'a, S> {
     settings: &'a Settings,
-    planes: Vec<Canvas<'a>>,
+    planes: Vec<Canvas<'a, S>>,
     /// What each tile across has of it.
     strips: Vec<Taker<Strip>>,
-    before: Option<Taker<Last>>,
-    after: Option<Giver<Last>>,
+    before: Option<Taker<Last<S>>>,
+    after: Option<Giver<Last<S>>>,
 }
 
 /// The rows of a frame. Each takes what is read from as many `strips` as there are tiles across.
-pub(super) fn rows<'a>(
+pub(super) fn rows<'a, S: Stored>(
     settings: &'a Settings,
-    planes: &'a mut [Plane],
+    planes: &'a mut [Plane<S>],
     strips: Vec<Vec<Taker<Strip>>>,
-) -> Vec<Row<'a>> {
+) -> Vec<Row<'a, S>> {
     let count = strips.len();
     let units = settings.superblock().rows();
     let mut planes: Vec<_> = planes
@@ -89,7 +89,7 @@ pub(super) fn rows<'a>(
     rows
 }
 
-impl Row<'_> {
+impl<S: Stored> Row<'_, S> {
     pub(super) fn paint(self) -> Result<(), Error> {
         let Row {
             settings,
@@ -150,22 +150,20 @@ impl Row<'_> {
 }
 
 /// Paints blocks.
-pub(super) struct Painter<'a> {
+pub(super) struct Painter<'a, S: Stored> {
     pub(super) settings: &'a Settings,
-    pub(super) planes: Vec<Canvas<'a>>,
-    pub(super) room: inter::Room,
+    pub(super) planes: Vec<Canvas<'a, S>>,
+    pub(super) room: inter::Room<S>,
     /// The coefficients of a transform, in rows of its width.
     values: Box<[i32; COEFFICIENTS]>,
-    /// For samples of 8 bits, and for others.
-    short: Box<Room<Short>>,
-    long: Box<Room<Long>>,
+    steps: Box<Room<S::Steps>>,
 }
 
 /// Where luma ends, for chroma that follows it.
 type End = (usize, usize);
 
-impl<'a> Painter<'a> {
-    fn new(settings: &'a Settings, planes: Vec<Canvas<'a>>) -> Result<Self, Error> {
+impl<'a, S: Stored> Painter<'a, S> {
+    fn new(settings: &'a Settings, planes: Vec<Canvas<'a, S>>) -> Result<Self, Error> {
         Ok(Self {
             settings,
             planes,
@@ -175,8 +173,7 @@ impl<'a> Painter<'a> {
                 inter::Room::new()?
             },
             values: Box::new([0; COEFFICIENTS]),
-            short: Box::new(Room::new()),
-            long: Box::new(Room::new()),
+            steps: Box::new(Room::new()),
         })
     }
 
@@ -275,7 +272,7 @@ impl<'a> Painter<'a> {
                 let mut sum = 0;
                 for row in top..=top + usize::from(down) {
                     for &sample in luma.row(left, row, 1 << across) {
-                        sum += i32::from(sample);
+                        sum += sample.value();
                     }
                 }
                 *out = sum << (3 - across - down);
@@ -290,7 +287,7 @@ impl<'a> Painter<'a> {
             let out = chroma[part.plane - 1].row_mut(x, y + at, width);
             for (out, &luma) in out.iter_mut().zip(line) {
                 let more = signed_round(strength * (luma - average), 6);
-                *out = (i32::from(*out) + more).clamp(0, most) as u16;
+                *out = S::of((out.value() + more).clamp(0, most));
             }
         }
     }
@@ -315,10 +312,8 @@ impl<'a> Painter<'a> {
             add_lossless(plane, target, values);
         } else if part.read.is_first && kernels == Kernels::default() {
             add_flat(plane, target, values[0]);
-        } else if target.depth == 8 {
-            add(plane, target, kernels, values, &mut self.short);
         } else {
-            add(plane, target, kernels, values, &mut self.long);
+            add(plane, target, kernels, values, &mut self.steps);
         }
         values.fill(0);
     }

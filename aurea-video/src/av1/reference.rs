@@ -1,25 +1,24 @@
 //! Frames kept for others, and what is taken over from them (7.20 of the specification).
 
 use alloc::sync::Arc;
-use alloc::vec::Vec;
 
 use super::cdf::Statistics;
 use super::cells::Cells;
 use super::frame::Settings;
 use super::header::FrameHeader;
 use super::inter::field::{Path, paths};
+use super::planes::{Planes, with_planes};
 use super::sequence::Sequence;
 use super::{Still, grain};
 use crate::Error;
 use crate::common::grid::Grid;
-use crate::common::picture::Plane;
 
 /// A decoded frame, without its grain.
 #[derive(Debug)]
 pub(super) struct Reference {
     pub(super) sequence: Sequence,
     pub(super) header: FrameHeader,
-    pub(super) planes: Arc<Vec<Plane>>,
+    pub(super) planes: Arc<Planes>,
     /// What later frames may start from.
     pub(super) statistics: Arc<Statistics>,
     /// The segment of each 4 by 4 samples, `None` when all are 0.
@@ -31,7 +30,7 @@ impl Reference {
     /// Of a frame that is done. `statistics` are those at the end of the tile that is kept.
     pub(super) fn new(
         settings: Settings,
-        (cells, planes): (&Cells, Vec<Plane>),
+        (cells, planes): (&Cells, Planes),
         statistics: Option<Statistics>,
     ) -> Result<Self, Error> {
         let segments = &settings.header.segments;
@@ -81,12 +80,11 @@ impl Reference {
 pub(super) fn still(
     sequence: &Sequence,
     header: &FrameHeader,
-    mut planes: Arc<Vec<Plane>>,
+    mut planes: Arc<Planes>,
 ) -> Result<Still, Error> {
     if header.grain.is_some() {
         // copied when others are predicted from it
-        let planes: &mut Vec<Plane> = Arc::make_mut(&mut planes);
-        grain::add(sequence, header, planes)?;
+        with_planes!(Arc::make_mut(&mut planes), planes => grain::add(sequence, header, planes)?);
     }
     Ok(Still {
         width: header.size.width,

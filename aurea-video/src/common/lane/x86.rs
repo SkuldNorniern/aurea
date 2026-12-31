@@ -392,15 +392,6 @@ impl Samples for Short {
     }
 
     #[inline(always)]
-    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
-        // SAFETY: each is 8 bytes to write, at any address.
-        unsafe {
-            _mm_storel_epi64(low.as_mut_ptr().cast(), self.0);
-            _mm_storel_epi64(high.as_mut_ptr().cast(), _mm_srli_si128::<8>(self.0));
-        }
-    }
-
-    #[inline(always)]
     fn moved(self, by: usize) -> [Self; 2] {
         // SAFETY: SSE2 is there, or this module is not.
         let (first, second) = unsafe {

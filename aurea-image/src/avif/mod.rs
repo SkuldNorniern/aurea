@@ -191,7 +191,7 @@ fn add_alpha(pixels: &mut [u8], still: &Still, alpha: &Still, scaled: bool) -> R
         (16 * unit, 219 * unit)
     };
     let pixels = pixels.as_chunks_mut::<4>().0;
-    for (pixel, &sample) in pixels.iter_mut().zip(alpha.rows(0).flatten()) {
+    for (pixel, sample) in pixels.iter_mut().zip(alpha.samples(0)) {
         let over = u32::from(sample).saturating_sub(none).min(range);
         // at most 255
         #[allow(clippy::cast_possible_truncation)]

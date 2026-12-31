@@ -148,8 +148,6 @@ pub(crate) trait Samples: Lane {
     /// Two times four samples.
     fn load_halves(low: &[u16; 4], high: &[u16; 4]) -> Self;
 
-    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]);
-
     /// `by` places further, up to 7, with the ones that leave it in the second.
     fn moved(self, by: usize) -> [Self; 2];
 
@@ -369,9 +367,6 @@ mod tests {
         };
         let half = |samples: &[u16; 8]| [samples[0], samples[1], samples[2], samples[3]];
         let pair = T::load_halves(&half(&samples[0]), &half(&samples[1]));
-        let mut halves_out = [[0; 4]; 2];
-        let [first, second] = &mut halves_out;
-        a.store_halves(first, second);
         let moved: [[T; 2]; 8] = array::from_fn(|by| a.moved(by));
         let [m0, m1, m2, m3, m4, m5, m6, m7] = moved;
         let eight = [a, b, c, d, a, b, c, d];
@@ -419,7 +414,7 @@ mod tests {
             a.least(b),
             a.most(b),
             a.pull(b, 60, 3),
-            pair.plus(T::load_halves(first, second)),
+            pair.plus(T::load_halves(&half(&samples[2]), &half(&samples[3]))),
             m0[0].plus(m0[1]),
             m1[0],
             m1[1],

@@ -2,12 +2,13 @@
 
 use alloc::vec::Vec;
 
-use super::frame::{Frame, Settings, Unit};
+use super::frame::{Settings, Unit};
 use crate::Error;
 use crate::common::crew::each;
 use crate::common::grid::Grid;
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::picture::{Plane, Rows, filled};
+use crate::common::sample::Sample;
 
 /// Samples around a part its filters read.
 const AROUND: usize = 3;
@@ -42,24 +43,25 @@ pub(super) fn has_pass(set: usize, at: usize) -> bool {
     GUIDES[set][at] > 0
 }
 
-/// Restores `frame`, whose planes were `before` before the directional filter.
-pub(super) fn restore(
+/// Restores `planes`, which were `before` before the directional filter.
+pub(super) fn restore<S: Sample>(
     settings: &Settings,
-    before: &[Plane],
-    frame: &mut Frame,
+    units: &[Grid<Unit>; 3],
+    before: &[Plane<S>],
+    planes: &mut [Plane<S>],
 ) -> Result<(), Error> {
     let Some(restoration) = &settings.header.restoration else {
         return Ok(());
     };
     let threads = settings.threads;
     for (at, before) in before.iter().enumerate() {
-        let units = &frame.units[at];
+        let units = &units[at];
         if units.values.iter().all(|&unit| unit == Unit::None) {
             continue;
         }
         let size = settings.size(at);
         let down = settings.shifts(at).1;
-        let from = frame.planes[at].clone();
+        let from = planes[at].clone();
         // rows of 64 of luma, 8 higher than those of blocks
         let stripes = Stripes {
             settings,
@@ -73,29 +75,29 @@ pub(super) fn restore(
         };
         let count = size.1.div_ceil(stripes.height * threads).max(1);
         let rows = count * stripes.height;
-        let jobs = frame.planes[at].cut(rows - stripes.offset, rows);
+        let jobs = planes[at].cut(rows - stripes.offset, rows);
         each(jobs, threads, |mut rows| stripes.restore(&mut rows))?;
     }
     Ok(())
 }
 
 /// What is known about the rows of a plane that are restored together.
-struct Stripes<'a> {
+struct Stripes<'a, S> {
     settings: &'a Settings,
     units: &'a Grid<Unit>,
     /// Samples along a unit.
     unit: usize,
-    before: &'a Plane,
-    from: &'a Plane,
+    before: &'a Plane<S>,
+    from: &'a Plane<S>,
     size: (usize, usize),
     height: usize,
     /// How much less the first one has.
     offset: usize,
 }
 
-impl Stripes<'_> {
+impl<S: Sample> Stripes<'_, S> {
     /// Restores `rows`, which start with a stripe and end with one or the plane.
-    fn restore(&self, rows: &mut Rows<'_>) -> Result<(), Error> {
+    fn restore(&self, rows: &mut Rows<'_, S>) -> Result<(), Error> {
         let mut buffers = Buffers::new()?;
         let (width, height) = self.size;
         let bottom = height.min(rows.first + rows.samples.len() / rows.stride);
@@ -134,16 +136,16 @@ impl Stripes<'_> {
 }
 
 /// Rows that are restored together.
-struct Part<'a> {
-    before: &'a Plane,
-    from: &'a Plane,
+struct Part<'a, S> {
+    before: &'a Plane<S>,
+    from: &'a Plane<S>,
     size: (usize, usize),
     rows: [usize; 2],
     /// The same rows where they would go on out of the plane.
     stripe: [isize; 2],
 }
 
-impl Part<'_> {
+impl<S: Sample> Part<'_, S> {
     /// Takes the samples between two columns, and those around them.
     fn load(&self, buffers: &mut Buffers, [left, right]: [usize; 2]) {
         let [top, bottom] = self.rows;
@@ -168,10 +170,12 @@ impl Part<'_> {
             let from = plane.row(left - inside, row as usize, seen + inside - left);
             let out = &mut out[..right - left + 2 * AROUND];
             let (start, rest) = out.split_at_mut(AROUND - inside);
-            start.fill(from[0]);
+            start.fill(from[0].value() as u16);
             let (middle, rest) = rest.split_at_mut(from.len());
-            middle.copy_from_slice(from);
-            rest.fill(from[from.len() - 1]);
+            for (out, from) in middle.iter_mut().zip(from) {
+                *out = from.value() as u16;
+            }
+            rest.fill(from[from.len() - 1].value() as u16);
         }
     }
 }
@@ -204,7 +208,13 @@ impl Buffers {
         })
     }
 
-    fn filter(&mut self, unit: Unit, settings: &Settings, out: &mut Rows<'_>, at: (usize, usize)) {
+    fn filter<S: Sample>(
+        &mut self,
+        unit: Unit,
+        settings: &Settings,
+        out: &mut Rows<'_, S>,
+        at: (usize, usize),
+    ) {
         let depth = settings.sequence.depth;
         match unit {
             Unit::None => {}
@@ -222,12 +232,12 @@ impl Buffers {
         }
     }
 
-    fn wiener(
+    fn wiener<S: Sample>(
         &mut self,
         down: [i16; 7],
         across: [i16; 7],
         depth: u8,
-        out: &mut Rows<'_>,
+        out: &mut Rows<'_, S>,
         (x, y): (usize, usize),
     ) {
         let (first, second) = if depth == 12 { (5, 9) } else { (3, 11) };
@@ -253,8 +263,8 @@ impl Buffers {
             let to = out.row_mut(x, y + row, self.width);
             for (at, to) in to.chunks_mut(8).enumerate() {
                 let sum = weigh(near.map(|near| Short::load(&near[at])), down, second);
-                let mut samples = [0; 8];
-                sum.within(Short::zero(), most).store(&mut samples);
+                let mut samples = [S::default(); 8];
+                S::store(sum.within(Short::zero(), most), &mut samples);
                 to.copy_from_slice(&samples[..to.len()]);
             }
         }
@@ -362,12 +372,12 @@ impl Buffers {
     }
 
     /// Weighs the samples and both passes.
-    fn mix(
+    fn mix<S: Sample>(
         &self,
         guides: [u32; 2],
         weights: [i32; 2],
         most: i32,
-        out: &mut Rows<'_>,
+        out: &mut Rows<'_, S>,
         (x, y): (usize, usize),
     ) {
         let last = 128 - weights[0] - weights[1];
@@ -382,7 +392,7 @@ impl Buffers {
                 // all three weigh 128
                 let more = first * (wide[at] - sample) + second * (narrow[at] - sample);
                 let value = (sample * 128 + more + (1 << 10)) >> 11;
-                *to = value.clamp(0, most) as u16;
+                *to = S::of(value.clamp(0, most));
             }
         }
     }

@@ -350,16 +350,6 @@ impl Samples for Short {
     }
 
     #[inline(always)]
-    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
-        // SAFETY: each is 8 bytes to write.
-        unsafe {
-            let samples = vreinterpretq_u16_s16(self.0);
-            vst1_u16(low.as_mut_ptr(), vget_low_u16(samples));
-            vst1_u16(high.as_mut_ptr(), vget_high_u16(samples));
-        }
-    }
-
-    #[inline(always)]
     fn moved(self, by: usize) -> [Self; 2] {
         // SAFETY: NEON is part of the target.
         let (first, second) = unsafe {

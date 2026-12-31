@@ -22,6 +22,7 @@ mod mode;
 mod obu;
 mod paint;
 mod palette;
+mod planes;
 mod predict;
 mod quantize;
 mod queue;
@@ -47,6 +48,7 @@ use alloc::vec::Vec;
 use crate::Error;
 use crate::common::crew;
 use crate::common::picture::Plane;
+use planes::{Planes, Stored};
 
 pub use decoder::Decoder;
 
@@ -126,7 +128,7 @@ pub struct Still {
     depth: u8,
     layout: Layout,
     color: Color,
-    planes: Arc<Vec<Plane>>,
+    planes: Arc<Planes>,
 }
 
 impl Still {
@@ -160,11 +162,19 @@ impl Still {
         Self { color, ..self }
     }
 
-    /// The rows of luma, Cb or Cr. None when there is no such plane.
-    pub fn rows(&self, plane: usize) -> impl Iterator<Item = &[u16]> {
+    /// The samples of luma, Cb or Cr, a row after the other. None when there is no such plane.
+    pub fn samples(&self, plane: usize) -> impl Iterator<Item = u16> {
+        let bytes = self.rows::<u8>(plane).flatten();
+        let deep = self.rows::<u16>(plane).flatten();
+        bytes.map(|&sample| sample.into()).chain(deep.copied())
+    }
+
+    /// The rows of a plane, if they have such samples.
+    fn rows<S: Stored>(&self, plane: usize) -> impl Iterator<Item = &[S]> {
         let (width, height) = self.plane_size(plane);
-        let plane = self.planes.get(plane).into_iter();
-        let rows = plane.flat_map(|plane| plane.samples.chunks(plane.stride));
+        let plane = S::all(&self.planes).and_then(|planes| planes.get(plane));
+        let rows = plane.into_iter();
+        let rows = rows.flat_map(|plane| plane.samples.chunks(plane.stride));
         rows.take(height).map(move |row| &row[..width])
     }
 }
@@ -205,23 +215,31 @@ impl Still {
             planes: Arc::default(),
             ..*first
         };
+        joined.planes = Arc::new(match &*first.planes {
+            Planes::Bytes(_) => Planes::Bytes(joined.beside(parts, columns)?),
+            Planes::Deep(_) => Planes::Deep(joined.beside(parts, columns)?),
+        });
+        Ok(joined)
+    }
+
+    /// The planes of the picture, with the samples of its `parts`.
+    fn beside<S: Stored>(&self, parts: &[Self], columns: usize) -> Result<Vec<Plane<S>>, Error> {
         let mut planes = Vec::new();
-        for plane in 0..first.layout.planes() {
-            let (width, height) = joined.plane_size(plane);
+        for plane in 0..self.layout.planes() {
+            let (width, height) = self.plane_size(plane);
             let mut out = Plane::new(width, height)?;
-            let (part_width, part_height) = first.plane_size(plane);
+            let (part_width, part_height) = parts[0].plane_size(plane);
             for (at, part) in parts.iter().enumerate() {
                 let (left, top) = (at % columns * part_width, at / columns * part_height);
                 let len = part_width.min(width.saturating_sub(left));
-                for (row, from) in (top..height).zip(part.rows(plane)) {
+                for (row, from) in (top..height).zip(part.rows::<S>(plane)) {
                     out.row_mut(left.min(width), row, len)
                         .copy_from_slice(&from[..len]);
                 }
             }
             planes.push(out);
         }
-        joined.planes = Arc::new(planes);
-        Ok(joined)
+        Ok(planes)
     }
 
     /// Converts the picture to RGBA8, opaque, replacing what `pixels` holds and reusing its

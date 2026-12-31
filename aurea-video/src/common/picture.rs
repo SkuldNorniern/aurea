@@ -7,12 +7,12 @@ use crate::Error;
 
 /// Rows of samples, whatever their depth.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Plane {
-    pub(crate) samples: Vec<u16>,
+pub(crate) struct Plane<S> {
+    pub(crate) samples: Vec<S>,
     pub(crate) stride: usize,
 }
 
-impl Plane {
+impl<S: Copy + Default> Plane<S> {
     pub(crate) fn new(stride: usize, rows: usize) -> Result<Self, Error> {
         Ok(Self {
             samples: zeroed(stride * rows)?,
@@ -22,16 +22,16 @@ impl Plane {
 
     /// `len` samples to the right of one.
     #[inline(always)]
-    pub(crate) fn row(&self, x: usize, y: usize, len: usize) -> &[u16] {
+    pub(crate) fn row(&self, x: usize, y: usize, len: usize) -> &[S] {
         &self.samples[y * self.stride + x..][..len]
     }
 
     #[inline(always)]
-    pub(crate) fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [u16] {
+    pub(crate) fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [S] {
         &mut self.samples[y * self.stride + x..][..len]
     }
 
-    pub(crate) fn whole(&mut self) -> Rows<'_> {
+    pub(crate) fn whole(&mut self) -> Rows<'_, S> {
         Rows {
             samples: &mut self.samples,
             stride: self.stride,
@@ -40,7 +40,7 @@ impl Plane {
     }
 
     /// The rows up to `first`, then `height` at a time.
-    pub(crate) fn cut(&mut self, first: usize, height: usize) -> Vec<Rows<'_>> {
+    pub(crate) fn cut(&mut self, first: usize, height: usize) -> Vec<Rows<'_, S>> {
         let stride = self.stride;
         let end = (first * stride).min(self.samples.len());
         let (samples, rest) = self.samples.split_at_mut(end);
@@ -61,15 +61,15 @@ impl Plane {
 }
 
 /// Rows of a plane that one thread changes. Places are those in the plane.
-pub(crate) struct Rows<'a> {
-    pub(crate) samples: &'a mut [u16],
+pub(crate) struct Rows<'a, S> {
+    pub(crate) samples: &'a mut [S],
     pub(crate) stride: usize,
     pub(crate) first: usize,
 }
 
-impl Rows<'_> {
+impl<S> Rows<'_, S> {
     #[inline(always)]
-    pub(crate) fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [u16] {
+    pub(crate) fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [S] {
         &mut self.samples[(y - self.first) * self.stride + x..][..len]
     }
 }

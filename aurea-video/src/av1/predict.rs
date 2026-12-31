@@ -3,6 +3,7 @@
 use super::canvas::Canvas;
 use super::mode::Mode;
 use super::sizes::Transform;
+use crate::common::sample::Sample;
 
 /// Where the samples beside the first are in an [`Edge`]. There are some before it.
 const START: usize = 16;
@@ -48,16 +49,20 @@ pub(super) struct Predictor<'a> {
 
 impl<'a> Predictor<'a> {
     /// Takes the samples around `area`, as many as a prediction in the direction of `angle` needs.
-    pub(super) fn new(plane: &Canvas<'_>, area: &'a Area, angle: Option<i32>) -> Self {
+    pub(super) fn new<S: Sample>(
+        plane: &Canvas<'_, S>,
+        area: &'a Area,
+        angle: Option<i32>,
+    ) -> Self {
         let (width, height) = (area.transform.width(), area.transform.height());
         let (x, y) = (area.x, area.y);
         let middle = 1 << (area.depth - 1);
         let mut above = [0; START + 128 + 16];
         let mut left = [0; START + 128 + 16];
         let corner = match (area.above, area.left) {
-            (true, true) => *plane.at(x - 1, y - 1),
-            (true, false) => *plane.at(x, y - 1),
-            (false, true) => *plane.at(x - 1, y),
+            (true, true) => plane.at(x - 1, y - 1).value() as u16,
+            (true, false) => plane.at(x, y - 1).value() as u16,
+            (false, true) => plane.at(x - 1, y).value() as u16,
             (false, false) => middle,
         };
         above[START - 1] = corner;
@@ -68,7 +73,7 @@ impl<'a> Predictor<'a> {
         if area.above {
             let end = if area.above_right { 2 * width } else { width };
             let seen = end.min(area.width - x).min(len);
-            out[..seen].copy_from_slice(plane.row(x, y - 1, seen));
+            widen(plane.row(x, y - 1, seen), &mut out[..seen]);
             let last = out[seen - 1];
             out[seen..].fill(last);
         } else {
@@ -80,7 +85,7 @@ impl<'a> Predictor<'a> {
             let end = if area.below_left { 2 * height } else { height };
             let seen = end.min(area.height - y).min(len);
             for (out, row) in out[..seen].iter_mut().zip(plane.below(x - 1, y)) {
-                *out = row[0];
+                *out = row[0].value() as u16;
             }
             let last = out[seen - 1];
             out[seen..].fill(last);
@@ -105,7 +110,10 @@ impl<'a> Predictor<'a> {
     }
 
     /// The rows to predict, with the sample at the left of each.
-    fn rows<'b>(&'b self, plane: &'b mut Canvas<'_>) -> impl Iterator<Item = (&'b mut [u16], u16)> {
+    fn rows<'b, S: Sample>(
+        &'b self,
+        plane: &'b mut Canvas<'_, S>,
+    ) -> impl Iterator<Item = (&'b mut [S], u16)> {
         let width = self.width;
         plane
             .below_mut(self.area.x, self.area.y)
@@ -114,7 +122,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts without a direction.
-    pub(super) fn predict(&self, plane: &mut Canvas<'_>, mode: Mode) {
+    pub(super) fn predict<S: Sample>(&self, plane: &mut Canvas<'_, S>, mode: Mode) {
         match mode {
             Mode::Smooth => self.smooth(plane),
             Mode::SmoothVertical => self.smooth_vertical(plane),
@@ -124,7 +132,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn average(&self, plane: &mut Canvas<'_>) {
+    fn average<S: Sample>(&self, plane: &mut Canvas<'_, S>) {
         let sum = |edge: &[u16]| edge.iter().map(|&sample| u32::from(sample)).sum::<u32>();
         let (width, height) = (self.width as u32, self.height as u32);
         let (sum, count) = match (self.area.above, self.area.left) {
@@ -133,13 +141,13 @@ impl<'a> Predictor<'a> {
             (false, true) => (sum(self.left()), height),
             (false, false) => (1 << (self.area.depth - 1), 1),
         };
-        let average = ((sum + count / 2) / count) as u16;
+        let average = S::of(((sum + count / 2) / count) as i32);
         for (row, _) in self.rows(plane) {
             row.fill(average);
         }
     }
 
-    fn smooth(&self, plane: &mut Canvas<'_>) {
+    fn smooth<S: Sample>(&self, plane: &mut Canvas<'_, S>) {
         let (above, left) = (self.above(), self.left());
         let across = weights(self.width);
         let right = u32::from(above[self.width - 1]);
@@ -150,36 +158,37 @@ impl<'a> Predictor<'a> {
             for ((out, &above), &across) in row.iter_mut().zip(above).zip(across) {
                 let across = u32::from(across);
                 let sum = down * u32::from(above) + across * left + (256 - across) * right;
-                *out = ((sum + fixed) >> 9) as u16;
+                *out = S::of(((sum + fixed) >> 9) as i32);
             }
         }
     }
 
-    fn smooth_vertical(&self, plane: &mut Canvas<'_>) {
+    fn smooth_vertical<S: Sample>(&self, plane: &mut Canvas<'_, S>) {
         let above = self.above();
         let below = u32::from(self.left()[self.height - 1]);
         for ((row, _), &down) in self.rows(plane).zip(weights(self.height)) {
             let down = u32::from(down);
             let fixed = (256 - down) * below + 128;
             for (out, &above) in row.iter_mut().zip(above) {
-                *out = ((down * u32::from(above) + fixed) >> 8) as u16;
+                *out = S::of(((down * u32::from(above) + fixed) >> 8) as i32);
             }
         }
     }
 
-    fn smooth_horizontal(&self, plane: &mut Canvas<'_>) {
+    fn smooth_horizontal<S: Sample>(&self, plane: &mut Canvas<'_, S>) {
         let across = weights(self.width);
         let right = u32::from(self.above()[self.width - 1]);
         for (row, left) in self.rows(plane) {
             for (out, &across) in row.iter_mut().zip(across) {
                 let across = u32::from(across);
-                *out = ((across * u32::from(left) + (256 - across) * right + 128) >> 8) as u16;
+                let sum = across * u32::from(left) + (256 - across) * right;
+                *out = S::of(((sum + 128) >> 8) as i32);
             }
         }
     }
 
     /// Takes the sample above, at the left or in the corner, whichever is nearest their plane.
-    fn paeth(&self, plane: &mut Canvas<'_>) {
+    fn paeth<S: Sample>(&self, plane: &mut Canvas<'_, S>) {
         let above = self.above();
         let corner = i32::from(self.above[START - 1]);
         for (row, left) in self.rows(plane) {
@@ -189,19 +198,19 @@ impl<'a> Predictor<'a> {
                 let to_left = (above - corner).abs();
                 let to_above = (left - corner).abs();
                 let to_corner = (above + left - 2 * corner).abs();
-                *out = if to_left <= to_above && to_left <= to_corner {
+                *out = S::of(if to_left <= to_above && to_left <= to_corner {
                     left
                 } else if to_above <= to_corner {
                     above
                 } else {
                     corner
-                } as u16;
+                });
             }
         }
     }
 
     /// Predicts 4 by 2 samples from those around them, then the next from these.
-    pub(super) fn recursive(&self, plane: &mut Canvas<'_>, filter: u8) {
+    pub(super) fn recursive<S: Sample>(&self, plane: &mut Canvas<'_, S>, filter: u8) {
         let taps = &RECURSIVE[usize::from(filter)];
         let most = (1 << self.area.depth) - 1;
         let (x, y) = (self.area.x, self.area.y);
@@ -212,7 +221,10 @@ impl<'a> Predictor<'a> {
                 above[..=self.width].copy_from_slice(&self.above[START - 1..][..=self.width]);
             } else {
                 above[0] = self.left[START + down - 1];
-                above[1..=self.width].copy_from_slice(plane.row(x, y + down - 1, self.width));
+                widen(
+                    plane.row(x, y + down - 1, self.width),
+                    &mut above[1..=self.width],
+                );
             }
             let mut beside = [self.left[START + down], self.left[START + down + 1]];
             for across in (0..self.width).step_by(4) {
@@ -227,16 +239,20 @@ impl<'a> Predictor<'a> {
                             .zip(taps)
                             .map(|(near, &tap)| near * i32::from(tap))
                             .sum();
-                        *out = signed_round(sum, 4).clamp(0, most) as u16;
+                        *out = S::of(signed_round(sum, 4).clamp(0, most));
                     }
-                    beside[half] = out[3];
+                    beside[half] = out[3].value() as u16;
                 }
             }
         }
     }
 
     /// Predicts along a line.
-    pub(super) fn directional(&mut self, plane: &mut Canvas<'_>, direction: Direction) {
+    pub(super) fn directional<S: Sample>(
+        &mut self,
+        plane: &mut Canvas<'_, S>,
+        direction: Direction,
+    ) {
         let angle = direction.angle;
         let mut finer = [false; 2];
         if let Some(smooth) = direction.filter {
@@ -253,18 +269,20 @@ impl<'a> Predictor<'a> {
             }
             90 => {
                 for (row, _) in self.rows(plane) {
-                    row.copy_from_slice(self.above());
+                    for (out, &above) in row.iter_mut().zip(self.above()) {
+                        *out = S::of(above.into());
+                    }
                 }
             }
             91..180 => self.between(plane, angle, [above, left]),
             180 => {
                 for (row, left) in self.rows(plane) {
-                    row.fill(left);
+                    row.fill(S::of(left.into()));
                 }
             }
             _ => {
                 let step = slope(270 - angle);
-                let mut column = [0; 64];
+                let mut column = [S::default(); 64];
                 for x in 0..self.width {
                     let column = &mut column[..self.height];
                     self.along(&self.left, column, (x + 1) * step, left);
@@ -277,12 +295,12 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts a line from an edge it runs along, `at` 64ths of a sample in.
-    fn along(&self, edge: &Edge, out: &mut [u16], at: usize, finer: usize) {
+    fn along<S: Sample>(&self, edge: &Edge, out: &mut [S], at: usize, finer: usize) {
         let end = (self.width + self.height - 1) << finer;
         let first = at >> (6 - finer);
         let part = ((at << finer) >> 1 & 31) as u32;
         let edge = &edge[START..];
-        let last = edge[end];
+        let last = S::of(edge[end].into());
         let count = (end.saturating_sub(first))
             .div_ceil(1 << finer)
             .min(out.len());
@@ -304,7 +322,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts from both edges, the line between them.
-    fn between(&self, plane: &mut Canvas<'_>, angle: i32, [above, left]: [usize; 2]) {
+    fn between<S: Sample>(&self, plane: &mut Canvas<'_, S>, angle: i32, [above, left]: [usize; 2]) {
         let (across, down) = (slope(180 - angle), slope(angle - 90));
         for (y, (row, _)) in self.rows(plane).enumerate() {
             let back = (y + 1) * across;
@@ -378,8 +396,16 @@ impl<'a> Predictor<'a> {
 }
 
 #[inline(always)]
-fn blend(pair: &[u16], part: u32) -> u16 {
-    ((u32::from(pair[0]) * (32 - part) + u32::from(pair[1]) * part + 16) >> 5) as u16
+fn blend<S: Sample>(pair: &[u16], part: u32) -> S {
+    let sum = u32::from(pair[0]) * (32 - part) + u32::from(pair[1]) * part;
+    S::of(((sum + 16) >> 5) as i32)
+}
+
+#[inline(always)]
+fn widen<S: Sample>(samples: &[S], out: &mut [u16]) {
+    for (out, sample) in out.iter_mut().zip(samples) {
+        *out = sample.value() as u16;
+    }
 }
 
 /// `value` over a power of two, halves away from 0.

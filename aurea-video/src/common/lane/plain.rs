@@ -221,12 +221,6 @@ impl Samples for Short {
     }
 
     #[inline(always)]
-    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
-        *low = array::from_fn(|at| self[at].cast_unsigned());
-        *high = array::from_fn(|at| self[4 + at].cast_unsigned());
-    }
-
-    #[inline(always)]
     fn moved(self, by: usize) -> [Self; 2] {
         let mut whole = [0; 16];
         whole[by..by + 8].copy_from_slice(&self);

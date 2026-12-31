@@ -3,13 +3,14 @@
 use super::frame::Settings;
 use crate::Error;
 use crate::common::picture::Plane;
+use crate::common::sample::Sample;
 
 /// Bits below a sample in places, and those of them no filter is picked by.
 const BITS: u32 = 14;
 const EXTRA: u32 = 8;
 
 /// Widens the planes, if they need it.
-pub(super) fn widen(settings: &Settings, planes: &mut [Plane]) -> Result<(), Error> {
+pub(super) fn widen<S: Sample>(settings: &Settings, planes: &mut [Plane<S>]) -> Result<(), Error> {
     let size = settings.header.size;
     if size.coded_width == size.width {
         return Ok(());
@@ -46,7 +47,7 @@ impl Places {
         }
     }
 
-    fn widen(&self, from: &[u16], to: &mut [u16], most: i32) {
+    fn widen<S: Sample>(&self, from: &[S], to: &mut [S], most: i32) {
         let end = from.len() as i32 - 1;
         for (x, out) in to.iter_mut().enumerate() {
             let place = self.first + x as i32 * self.step - (1 << BITS);
@@ -55,9 +56,9 @@ impl Places {
             let mut sum = 64;
             for (at, &tap) in taps.iter().enumerate() {
                 let sample = from[(first + at as i32).clamp(0, end) as usize];
-                sum += i32::from(tap) * i32::from(sample);
+                sum += i32::from(tap) * sample.value();
             }
-            *out = (sum >> 7).clamp(0, most) as u16;
+            *out = S::of((sum >> 7).clamp(0, most));
         }
     }
 }

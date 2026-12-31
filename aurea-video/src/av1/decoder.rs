@@ -8,10 +8,11 @@ use core::mem::take;
 
 use super::cdf::Statistics;
 use super::cells::Cells;
-use super::frame::{Frame, Settings, Share};
+use super::frame::{Frame, Restored, Settings, Share};
 use super::header::{self, Header, Kind as FrameKind, SLOTS};
 use super::obu::{Kind, Layer, Units};
 use super::paint;
+use super::planes::{Planes, Stored, with_planes};
 use super::queue::Strip;
 use super::reference::{Reference, still};
 use super::sequence::Sequence;
@@ -20,6 +21,7 @@ use super::{Selection, Still, deblock, directional, restore, superres};
 use crate::Error;
 use crate::common::bits::Bits;
 use crate::common::crew::{self, Giver, Taker, pipe};
+use crate::common::picture::Plane;
 
 /// Decodes an AV1 stream a packet at a time, in the order they are stored.
 ///
@@ -228,10 +230,9 @@ impl Decoder {
 }
 
 /// What a thread does.
-enum Job<'a> {
-    /// Reads the tile of that number.
-    Read(usize, Share<'a>, &'a [u8], Vec<Giver<Strip>>),
-    Paint(paint::Row<'a>),
+enum Job<'a, S> {
+    Read(Read<'a>),
+    Paint(paint::Row<'a, S>),
 }
 
 /// What hands on each row of superblocks: from each tile, and to each row, a tile across after the
@@ -276,6 +277,54 @@ fn pipes(settings: &Settings) -> Pipes {
     (givers, takers)
 }
 
+/// What a tile leaves: its restoration units, and its statistics when they are kept.
+type Done = (Vec<Restored>, Option<Statistics>);
+
+/// A tile to read: its number, what it changes, its data and who takes its rows.
+type Read<'a> = (usize, Share<'a>, &'a [u8], Vec<Giver<Strip>>);
+
+/// Reads tiles, and paints the rows that are in `strips`.
+fn run<S: Stored>(
+    settings: &Settings,
+    read: Vec<Read<'_>>,
+    planes: &mut [Plane<S>],
+    strips: Vec<Vec<Taker<Strip>>>,
+) -> Result<Vec<Option<Done>>, Error> {
+    let read = read.into_iter().map(Job::Read);
+    let mut jobs: Vec<_> = read.collect();
+    if !strips.is_empty() {
+        let rows = paint::rows(settings, planes, strips).into_iter();
+        jobs.extend(rows.map(Job::Paint));
+    }
+    crew::each(jobs, settings.threads, |job| match job {
+        Job::Read((at, share, data, givers)) => {
+            let tile = Tile::new(settings, share, at, data)?;
+            tile.read(givers).map(Some)
+        }
+        Job::Paint(row) => row.paint().map(|()| None),
+    })
+}
+
+/// Does all that comes after the prediction and the coefficients.
+fn smooth<S: Stored>(
+    settings: &Settings,
+    frame: &Frame,
+    mut planes: Vec<Plane<S>>,
+) -> Result<Planes, Error> {
+    deblock::deblock(settings, frame, &mut planes)?;
+    if settings.header.restoration.is_some() {
+        let mut before = planes.clone();
+        directional::filter(settings, frame, &mut planes)?;
+        superres::widen(settings, &mut before)?;
+        superres::widen(settings, &mut planes)?;
+        restore::restore(settings, &frame.units, &before, &mut planes)?;
+    } else {
+        directional::filter(settings, frame, &mut planes)?;
+        superres::widen(settings, &mut planes)?;
+    }
+    Ok(S::keep(planes))
+}
+
 impl Open {
     fn read_tiles(&mut self, data: &[u8]) -> Result<(), Error> {
         let tiles = &self.settings.header.tiles;
@@ -302,26 +351,20 @@ impl Open {
         }
         let (shares, planes) = self.frame.split(settings);
         let read = shares.into_iter().zip(&mut givers).enumerate().skip(first);
-        let mut jobs: Vec<_> = read
+        let read: Vec<_> = read
             .zip(data)
-            .map(|((at, (share, givers)), data)| Job::Read(at, share, data, take(givers)))
+            .map(|((at, (share, givers)), data)| (at, share, data, take(givers)))
             .collect();
-        let mut waiting = Vec::new();
-        if is_whole {
-            let rows = paint::rows(settings, planes, takers);
-            jobs.extend(rows.into_iter().map(Job::Paint));
-        } else {
-            waiting = takers;
-        }
         // nobody waits for the tiles that come later
         drop(givers);
-        let done = crew::each(jobs, settings.threads, |job| match job {
-            Job::Read(at, share, data, givers) => {
-                let tile = Tile::new(settings, share, at, data)?;
-                tile.read(givers).map(Some)
-            }
-            Job::Paint(row) => row.paint().map(|()| None),
-        })?;
+        let mut waiting = Vec::new();
+        let painted = if is_whole {
+            takers
+        } else {
+            waiting = takers;
+            Vec::new()
+        };
+        let done = with_planes!(planes, planes => run(settings, read, planes, painted)?);
         for (units, statistics) in done.into_iter().flatten() {
             for (plane, (column, row), unit) in units {
                 *self.frame.units[plane].at_mut(column, row) = unit;
@@ -341,17 +384,8 @@ impl Open {
             statistics,
             ..
         } = self;
-        deblock::deblock(&settings, &mut frame)?;
-        if settings.header.restoration.is_some() {
-            let mut before = frame.planes.clone();
-            directional::filter(&settings, &mut frame)?;
-            superres::widen(&settings, &mut before)?;
-            superres::widen(&settings, &mut frame.planes)?;
-            restore::restore(&settings, &before, &mut frame)?;
-        } else {
-            directional::filter(&settings, &mut frame)?;
-            superres::widen(&settings, &mut frame.planes)?;
-        }
+        let planes = take(&mut frame.planes);
+        frame.planes = with_planes!(planes, planes => smooth(&settings, &frame, planes)?);
         Ok((settings, frame, statistics))
     }
 }

@@ -3,6 +3,7 @@
 use core::slice::{Iter, IterMut};
 
 use super::super::header::FrameSize;
+use super::super::planes::Stored;
 use super::super::tables::{BENT, BETWEEN};
 use super::warp::{Matrix, Shear};
 use crate::Error;
@@ -10,6 +11,7 @@ use crate::common::block::{self, Look};
 use crate::common::deep::{self, Cut, Rows};
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::picture::Plane;
+use crate::common::sample::Sample;
 use crate::common::weigh::Lines;
 
 /// Bits below 1 of a [`Scale`].
@@ -134,16 +136,16 @@ fn part(place: i32) -> usize {
 
 /// A plane of a reference, as far as it is shown.
 #[derive(Clone, Copy)]
-pub(in super::super) struct Source<'a> {
-    pub(in super::super) plane: &'a Plane,
+pub(in super::super) struct Source<'a, S> {
+    pub(in super::super) plane: &'a Plane<S>,
     pub(in super::super) width: usize,
     pub(in super::super) height: usize,
 }
 
-impl Source<'_> {
+impl<S: Sample> Source<'_, S> {
     /// `len` samples of a row. Those beyond an edge are as the one at it.
     #[inline]
-    fn row<'b>(&'b self, x: i32, y: i32, room: &'b mut [u16]) -> &'b [u16] {
+    fn row<'b>(&'b self, x: i32, y: i32, room: &'b mut [S]) -> &'b [S] {
         let len = room.len();
         let y = y.clamp(0, self.height as i32 - 1) as usize;
         let whole = self.plane.row(0, y, self.width);
@@ -162,7 +164,8 @@ impl Source<'_> {
 const REACH: usize = SIDE + TAPS;
 
 /// Room that a block takes after it is filtered across, and that for samples outside its reference.
-pub(super) const MIDDLE: usize = ROWS * SIDE + REACH * REACH;
+pub(super) const MIDDLE: usize = ROWS * SIDE;
+pub(super) const EDGE: usize = REACH * REACH;
 
 /// Eight values of a row from `at` on.
 #[inline(always)]
@@ -177,14 +180,14 @@ pub(super) fn store(lane: Short, row: &mut [u16], at: usize) {
     }
 }
 
-/// Makes the samples of a block, rows of `SIDE` that are filled up to a multiple of 8. `middle` has
-/// room for [`MIDDLE`] values.
-pub(super) fn sample(
-    source: Source<'_>,
+/// Makes the samples of a block, rows of `SIDE` that are filled up to a multiple of 8. There is room
+/// for [`MIDDLE`] values and [`EDGE`] samples.
+pub(super) fn sample<S: Stored>(
+    source: Source<'_, S>,
     ways: (Side, Side),
     scale: Option<Scale>,
     rounding: Rounding,
-    middle: &mut [u16],
+    (middle, edge): (&mut [u16], &mut [S]),
     out: &mut [u16],
 ) {
     if let Some(scale) = scale {
@@ -207,7 +210,6 @@ pub(super) fn sample(
         size: (source.width, source.height),
         depth: 0,
     };
-    let (middle, edge) = middle.split_at_mut(ROWS * SIDE);
     let around = (BEFORE as usize, TAPS - 1 - BEFORE as usize);
     let (samples, stride) = from.around(look, around, (edge, REACH));
     let from = |rows: usize, columns: usize| Lines {
@@ -222,7 +224,7 @@ pub(super) fn sample(
         if look.across == 0 {
             widen(from(before, before), rounding, &mut out);
         } else {
-            weigh(from(before, 0), taps, rounding.first(), &mut out);
+            rounding.across(from(before, 0), taps, &mut out);
         }
         return finish(out, rounding);
     }
@@ -230,7 +232,7 @@ pub(super) fn sample(
     if look.across == 0 {
         widen(from(0, before), rounding, &mut between);
     } else {
-        weigh(from(0, 0), taps, rounding.first(), &mut between);
+        rounding.across(from(0, 0), taps, &mut between);
     }
     let lines = Lines {
         samples: middle,
@@ -259,11 +261,22 @@ fn rows(values: &mut [u16], width: usize, height: usize) -> Rows<'_> {
 }
 
 impl Rounding {
-    /// Of what is filtered across, less its bias.
-    fn first(self) -> Cut {
-        Cut {
-            more: (1 << (self.across - 1)) - (i32::from(self.bias) << self.across),
-            shift: self.across,
+    /// Filters samples across.
+    fn across<S: Stored>(self, lines: Lines<'_, S>, taps: &[i16; TAPS], out: &mut Rows<'_>) {
+        let out = Rows {
+            values: out.values,
+            ..*out
+        };
+        let cut = (self.across, self.bias);
+        // most have none for the farthest
+        if let [0, taps @ .., 0] = taps {
+            let lines = Lines {
+                samples: &lines.samples[lines.step..],
+                ..lines
+            };
+            S::filter(lines, *taps, cut, out);
+        } else {
+            S::filter(lines, *taps, cut, out);
         }
     }
 }
@@ -287,13 +300,14 @@ fn weigh(lines: Lines<'_, u16>, taps: &[i16; TAPS], cut: Cut, out: &mut Rows<'_>
 }
 
 /// Samples as if they were filtered across.
-fn widen(lines: Lines<'_, u16>, rounding: Rounding, out: &mut Rows<'_>) {
+fn widen<S: Sample>(lines: Lines<'_, S>, rounding: Rounding, out: &mut Rows<'_>) {
     let (factor, bias) = (1 << (7 - rounding.across), Short::all(rounding.bias));
     let from = lines.samples.chunks(lines.stride);
     let width = out.width;
     for (out, from) in out.values.chunks_mut(out.stride).take(out.height).zip(from) {
         for at in (0..width).step_by(LANE) {
-            store(load(from, at).times(factor).minus(bias), out, at);
+            let lane = from[at..].first_chunk().map_or(Short::zero(), S::load);
+            store(lane.times(factor).minus(bias), out, at);
         }
     }
 }
@@ -322,8 +336,8 @@ fn filter_down(from: &[u16], taps: &[i16; TAPS], shift: u32, out: &mut [u16]) {
 }
 
 /// [`sample`] of a reference of another size.
-fn stretch(
-    source: Source<'_>,
+fn stretch<S: Sample>(
+    source: Source<'_, S>,
     (across, down): (Side, Side),
     scale: Scale,
     rounding: Rounding,
@@ -342,16 +356,14 @@ fn stretch(
     let len = end(across.len, step, x);
     let rows = end(down.len, step_down, y);
     let taps = across.taps();
-    let mut room = [0; ROWS + 1];
+    let mut room = [S::default(); ROWS + 1];
     for (y, out) in (top..).zip(lines_mut(middle).take(rows)) {
         let row = source.row(first, y, &mut room[..len]);
         for (at, out) in out[..across.len].iter_mut().enumerate() {
             let place = x + at as i32 * step;
             let near = &row[(place >> PLACE) as usize..][..TAPS];
             let sum = near.iter().zip(&taps[part(place)]);
-            let sum: i32 = sum
-                .map(|(&near, &tap)| i32::from(near) * i32::from(tap))
-                .sum();
+            let sum: i32 = sum.map(|(&near, &tap)| near.value() * i32::from(tap)).sum();
             *out = kept(round(sum, rounding.across), rounding.bias);
         }
     }
@@ -376,8 +388,8 @@ fn round(value: i32, shift: u32) -> i32 {
 }
 
 /// Makes the samples of a block that turns or stretches, 8 by 8 at a time.
-pub(super) fn bend(
-    source: Source<'_>,
+pub(super) fn bend<S: Sample>(
+    source: Source<'_, S>,
     (across, down): (Side, Side),
     (matrix, shear): (&Matrix, Shear),
     rounding: Rounding,
@@ -401,15 +413,17 @@ pub(super) fn bend(
             // each column together
             let mut middle = [[0_i16; 15]; 8];
             for (at_row, row) in (-7..8).enumerate() {
-                let mut room = [0; 15];
-                let near = source.row(place_x - 7, place_y + row, &mut room);
+                let mut room = [S::default(); 15];
+                let samples = source.row(place_x - 7, place_y + row, &mut room);
+                let mut near = [0_i16; 15];
+                for (near, sample) in near.iter_mut().zip(samples) {
+                    *near = sample.value() as i16;
+                }
                 let start = part_x + shear.rows[1] * row;
                 for ((at, near), out) in (-4..).zip(near.windows(TAPS)).zip(&mut middle) {
-                    let near = near
-                        .first_chunk()
-                        .map_or([0; TAPS], |near| near.map(u16::cast_signed));
+                    let near = near.first_chunk().unwrap_or(&[0; TAPS]);
                     let taps = bent(start + shear.rows[0] * at);
-                    out[at_row] = round(sum(&near, taps), rounding.across) as i16;
+                    out[at_row] = round(sum(near, taps), rounding.across) as i16;
                 }
             }
             for row in 0..8 {
@@ -448,7 +462,7 @@ mod tests {
     fn whole_vectors_copy_and_edges_go_on() {
         let mut plane = Plane::new(16, 16).unwrap();
         for (at, sample) in plane.samples.iter_mut().enumerate() {
-            *sample = at as u16;
+            *sample = at as u8;
         }
         let source = Source {
             plane: &plane,
@@ -462,11 +476,12 @@ mod tests {
             shift: 0,
             filter: 0,
         };
-        let mut middle = [0; MIDDLE];
+        let (mut middle, mut edge) = ([0; MIDDLE], [0; EDGE]);
         let mut out = [0; 8 * SIDE];
         let rounding = Rounding::new(false, 8);
         let ways = (side(8, 16), side(0, -8));
-        sample(source, ways, None, rounding, &mut middle, &mut out);
+        let room = (&mut middle[..], &mut edge[..]);
+        sample(source, ways, None, rounding, room, &mut out);
         assert_eq!(out[..8], [10, 11, 12, 13, 14, 15, 15, 15]);
         assert_eq!(out[SIDE..SIDE + 2], [10, 11]);
         assert_eq!(out[2 * SIDE..2 * SIDE + 2], [26, 27]);

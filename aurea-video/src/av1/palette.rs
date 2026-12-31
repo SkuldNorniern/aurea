@@ -12,6 +12,7 @@ use super::symbols::Symbols;
 use super::tile::Tile;
 use crate::Error;
 use crate::common::picture::filled;
+use crate::common::sample::Sample;
 
 /// Samples across the largest block with a palette.
 const SIDE: usize = 64;
@@ -76,10 +77,11 @@ pub(super) struct Palette {
 
 impl Palette {
     /// The colours of samples of a row, `x` and `y` in the block.
-    pub(super) fn row(&self, plane: usize, (x, y): (usize, usize), out: &mut [u16]) {
+    pub(super) fn row<S: Sample>(&self, plane: usize, (x, y): (usize, usize), out: &mut [S]) {
+        let colors = self.colors[plane].map(|color| S::of(color.into()));
         let map = &self.maps[usize::from(plane > 0)][y * SIDE + x..];
         for (out, &color) in out.iter_mut().zip(map) {
-            *out = self.colors[plane][usize::from(color & 7)];
+            *out = colors[usize::from(color & 7)];
         }
     }
 }

@@ -8,33 +8,37 @@ use super::super::frame::{Cell, Settings};
 use super::super::header::Motion;
 use super::super::mode::Mode;
 use super::super::paint::Painter;
+use super::super::planes::Stored;
 use super::super::predict::{Area, Direction, Predictor};
 use super::super::queue::Other;
 use super::super::sizes::{Block, Transform};
 use super::super::tile::Tile;
 use super::blend::{self, Blend};
-use super::sample::{LANE, MIDDLE, Rounding, SIDE, Side, bend, lines, load, sample, store};
+use super::sample::{EDGE, LANE, MIDDLE, Rounding, SIDE, Side, bend, lines, load, sample};
 use super::warp::{Matrix, Shear};
 use super::{Shape, Vector};
 use crate::Error;
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::picture::filled;
+use crate::common::sample::Sample;
 
 /// Room for the predictions of a block. Rows are [`SIDE`] apart.
 #[derive(Default)]
-pub(in super::super) struct Room {
+pub(in super::super) struct Room<S> {
     predictions: [Vec<u16>; 2],
     middle: Vec<u16>,
+    edge: Vec<S>,
     /// The weight of the first prediction for each sample of luma, of 64.
     mask: Vec<u16>,
 }
 
-impl Room {
+impl<S: Stored> Room<S> {
     pub(in super::super) fn new() -> Result<Self, Error> {
         const BLOCK: usize = SIDE * SIDE;
         Ok(Self {
             predictions: [filled(BLOCK, 0)?, filled(BLOCK, 0)?],
             middle: filled(MIDDLE, 0)?,
+            edge: filled(EDGE, S::default())?,
             mask: filled(BLOCK, 0)?,
         })
     }
@@ -164,7 +168,7 @@ impl Other {
     }
 }
 
-impl Painter<'_> {
+impl<S: Stored> Painter<'_, S> {
     /// Predicts a block from other frames, with `others` that share its chroma or are around it.
     pub(in super::super) fn predict_inter(
         &mut self,
@@ -187,7 +191,7 @@ impl Painter<'_> {
     /// Predicts chroma that several small blocks share, each part as its own block.
     fn predict_shared(
         &mut self,
-        room: &mut Room,
+        room: &mut Room<S>,
         current: &Current,
         plane: usize,
         others: &[Other],
@@ -214,7 +218,8 @@ impl Painter<'_> {
                 height,
             };
             let [out, _] = &mut room.predictions;
-            self.fetch(&mut room.middle, part, &Origin::of(other), rounding, out);
+            let between = (&mut room.middle[..], &mut room.edge[..]);
+            self.fetch(between, part, &Origin::of(other), rounding, out);
             self.put(part, out);
         }
     }
@@ -225,7 +230,7 @@ impl Painter<'_> {
 
     fn predict_plane(
         &mut self,
-        room: &mut Room,
+        room: &mut Room<S>,
         current: &Current,
         plane: usize,
         others: &[Other],
@@ -254,7 +259,8 @@ impl Painter<'_> {
                 filters: inter.filters,
                 matrix: self.matrix(current, at, part),
             };
-            self.fetch(&mut room.middle, part, &origin, rounding, out);
+            let between = (&mut room.middle[..], &mut room.edge[..]);
+            self.fetch(between, part, &origin, rounding, out);
         }
         if two {
             self.blend(room, current, part, rounding);
@@ -292,14 +298,14 @@ impl Painter<'_> {
     /// Makes the samples of a part.
     fn fetch(
         &self,
-        middle: &mut [u16],
+        room: (&mut [u16], &mut [S]),
         part: Part,
         origin: &Origin,
         rounding: Rounding,
         out: &mut [u16],
     ) {
         let settings: &Settings = self.settings;
-        let Some(source) = settings.source(origin.reference, part.plane) else {
+        let Some(source) = settings.source::<S>(origin.reference, part.plane) else {
             return;
         };
         let shifts = settings.shifts(part.plane);
@@ -321,7 +327,7 @@ impl Painter<'_> {
             bend(source, (across, down), (matrix, *shear), rounding, out);
         } else {
             let scale = settings.scale(origin.reference);
-            sample(source, (across, down), scale, rounding, middle, out);
+            sample(source, (across, down), scale, rounding, room, out);
         }
     }
 
@@ -337,7 +343,7 @@ impl Painter<'_> {
     }
 
     /// Puts two predictions together.
-    fn blend(&mut self, room: &mut Room, current: &Current, part: Part, rounding: Rounding) {
+    fn blend(&mut self, room: &mut Room<S>, current: &Current, part: Part, rounding: Rounding) {
         let inter = &current.inter;
         let [first, second] = &room.predictions;
         let (mask, size) = (&mut room.mask, (part.width, part.height));
@@ -376,7 +382,7 @@ impl Painter<'_> {
     }
 
     /// Puts two predictions together, each sample as the mask tells.
-    fn blend_masked(&mut self, room: &Room, part: Part, rounding: Rounding) {
+    fn blend_masked(&mut self, room: &Room<S>, part: Part, rounding: Rounding) {
         let [first, second] = &room.predictions;
         let most = Short::all(self.settings.most() as i16);
         let shifts = self.settings.shifts(part.plane);
@@ -396,7 +402,7 @@ impl Painter<'_> {
     /// Puts a prediction together with one from the samples around the block.
     fn blend_intra(
         &mut self,
-        room: &mut Room,
+        room: &mut Room<S>,
         current: &Current,
         part: Part,
         (mode, wedge): (Mode, Option<u8>),
@@ -451,7 +457,7 @@ impl Painter<'_> {
     }
 
     /// Mixes what the blocks above and at the left would predict into the samples near them.
-    fn overlap(&mut self, room: &mut Room, current: &Current, part: Part, others: &[Other]) {
+    fn overlap(&mut self, room: &mut Room<S>, current: &Current, part: Part, others: &[Other]) {
         /// Most samples of luma that are changed.
         const FARTHEST: usize = 32;
         let shifts = self.settings.shifts(part.plane);
@@ -479,10 +485,11 @@ impl Painter<'_> {
     }
 
     /// Mixes the prediction of a block above, or at the left, into a part.
-    fn mix(&mut self, room: &mut Room, part: Part, other: &Other) {
+    fn mix(&mut self, room: &mut Room<S>, part: Part, other: &Other) {
         let [out, _] = &mut room.predictions;
         let rounding = self.rounding(false);
-        self.fetch(&mut room.middle, part, &Origin::of(other), rounding, out);
+        let between = (&mut room.middle[..], &mut room.edge[..]);
+        self.fetch(between, part, &Origin::of(other), rounding, out);
         let most = Short::all(self.settings.most() as i16);
         let weights = keeps(if other.above { part.height } else { part.width });
         let rows = self.planes[part.plane].below_mut(part.x, part.y);
@@ -501,23 +508,23 @@ impl Painter<'_> {
 
 /// Up to eight samples.
 #[inline(always)]
-fn load_some(samples: &[u16]) -> Short {
+fn load_some<S: Sample>(samples: &[S]) -> Short {
     if let Some(samples) = samples.first_chunk() {
-        return Short::load(samples);
+        return S::load(samples);
     }
-    let mut all = [0; LANE];
+    let mut all = [S::default(); LANE];
     all[..samples.len()].copy_from_slice(samples);
-    Short::load(&all)
+    S::load(&all)
 }
 
 /// As many as there is room for in `out`, eight at most.
 #[inline(always)]
-fn store_some(lane: Short, out: &mut [u16]) {
-    if out.len() == LANE {
-        return store(lane, out, 0);
+fn store_some<S: Sample>(lane: Short, out: &mut [S]) {
+    if let Some(out) = out.first_chunk_mut() {
+        return S::store(lane, out);
     }
-    let mut all = [0; LANE];
-    lane.store(&mut all);
+    let mut all = [S::default(); LANE];
+    S::store(lane, &mut all);
     let len = out.len();
     out.copy_from_slice(&all[..len]);
 }
@@ -530,7 +537,7 @@ fn parts(weights: Short) -> [Short; 2] {
 
 /// Mixes up to eight others into samples, whose own `weights` are of 64.
 #[inline(always)]
-fn mix_in(samples: &mut [u16], others: Short, weights: Short, most: Short) {
+fn mix_in<S: Sample>(samples: &mut [S], others: Short, weights: Short, most: Short) {
     let both = [load_some(samples), others.within(Short::zero(), most)];
     store_some(Short::blend(both, parts(weights), 0, 6), samples);
 }

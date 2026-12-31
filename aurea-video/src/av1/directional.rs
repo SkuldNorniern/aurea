@@ -13,6 +13,7 @@ use crate::common::crew::each;
 use crate::common::grid::Grid;
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::picture::{Plane, Rows, filled};
+use crate::common::sample::Sample;
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
 const NONE: u16 = 1 << 14;
@@ -35,7 +36,7 @@ struct Strength {
 /// A row of blocks as it was before the filter, with [`BEFORE`] rows above and below and [`BESIDE`]
 /// samples at both sides. What is not in the frame is [`NONE`].
 struct Band {
-    plane: Plane,
+    plane: Plane<u16>,
     /// Samples across and down in the frame.
     size: (usize, usize),
     /// Rows of a block.
@@ -56,7 +57,7 @@ impl Band {
     }
 
     /// Goes to the blocks at `y`. Those above are filtered already, so their rows are kept.
-    fn load(&mut self, part: &Part<'_>, y: usize) {
+    fn load<S: Sample>(&mut self, part: &Part<'_, S>, y: usize) {
         let (stride, width) = (part.rows.stride, self.size.0);
         self.plane
             .samples
@@ -64,9 +65,7 @@ impl Band {
         let is_first = y == part.rows.first;
         let above = part.above.chunks(stride);
         for (at, from) in above.enumerate().filter(|_| is_first) {
-            self.plane
-                .row_mut(BESIDE, at, width)
-                .copy_from_slice(&from[..width]);
+            widen(from, self.plane.row_mut(BESIDE, at, width));
         }
         let kept = if is_first { BEFORE } else { 2 * BEFORE };
         let first = y + kept - BEFORE - part.rows.first;
@@ -77,22 +76,28 @@ impl Band {
         for at in kept..self.height + 2 * BEFORE {
             let out = self.plane.row_mut(BESIDE, at, width);
             match from.next() {
-                Some(from) => out.copy_from_slice(from),
+                Some(from) => widen(from, out),
                 None => out.fill(NONE),
             }
         }
     }
 }
 
-/// Rows of a plane that are filtered by one thread, and two above and below as they were before.
-struct Part<'a> {
-    rows: Rows<'a>,
-    above: Vec<u16>,
-    below: Vec<u16>,
+fn widen<S: Sample>(samples: &[S], out: &mut [u16]) {
+    for (out, sample) in out.iter_mut().zip(samples) {
+        *out = sample.value() as u16;
+    }
 }
 
-impl<'a> Part<'a> {
-    fn all(plane: &'a mut Plane, height: usize) -> Vec<Self> {
+/// Rows of a plane that are filtered by one thread, and two above and below as they were before.
+struct Part<'a, S> {
+    rows: Rows<'a, S>,
+    above: Vec<S>,
+    below: Vec<S>,
+}
+
+impl<'a, S: Sample> Part<'a, S> {
+    fn all(plane: &'a mut Plane<S>, height: usize) -> Vec<Self> {
         let around = BEFORE * plane.stride;
         let rows = plane.samples.chunks(height * plane.stride);
         let ends = rows.map(|rows| {
@@ -113,15 +118,19 @@ impl<'a> Part<'a> {
     }
 }
 
-/// Filters `frame`.
-pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error> {
+/// Filters the `planes` of `frame`.
+pub(super) fn filter<S: Sample>(
+    settings: &Settings,
+    frame: &Frame,
+    planes: &mut [Plane<S>],
+) -> Result<(), Error> {
     if settings.header.cdef.is_none() {
         return Ok(());
     }
     let threads = settings.threads;
     // units of all planes in each part
     let height = settings.rows.div_ceil(threads).next_multiple_of(16);
-    let planes = frame.planes.iter_mut().enumerate();
+    let planes = planes.iter_mut().enumerate();
     let mut planes: Vec<_> = planes
         .map(|(at, plane)| Part::all(plane, (4 * height) >> settings.shifts(at).1).into_iter())
         .collect();
@@ -137,12 +146,12 @@ pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error
 }
 
 /// Filters the blocks in `rows` of units.
-fn filter_rows(
+fn filter_rows<S: Sample>(
     settings: &Settings,
     sets: &Grid<Option<u8>>,
     cells: &Cells,
     rows: Range<usize>,
-    parts: &mut [Part<'_>],
+    parts: &mut [Part<'_, S>],
 ) -> Result<(), Error> {
     let Some(cdef) = settings.header.cdef else {
         return Ok(());
@@ -244,7 +253,7 @@ struct Block {
 
 impl Block {
     /// The samples around it, from the rows of a [`Band`].
-    fn filter(&self, plane: &mut Rows<'_>, band: &Band, strength: Strength) {
+    fn filter<S: Sample>(&self, plane: &mut Rows<'_, S>, band: &Band, strength: Strength) {
         let (width, height) = band.size;
         let is_whole = self.x > 0
             && self.y > 0
@@ -254,16 +263,16 @@ impl Block {
         let taps = Taps::new(strength, band.plane.stride);
         match (has_both, is_whole) {
             // one alone never goes past the samples it goes to
-            (false, _) => self.filter_rows::<false, false>(plane, band, &taps),
-            (true, true) => self.filter_rows::<true, false>(plane, band, &taps),
-            (true, false) => self.filter_rows::<true, true>(plane, band, &taps),
+            (false, _) => self.filter_rows::<S, false, false>(plane, band, &taps),
+            (true, true) => self.filter_rows::<S, true, false>(plane, band, &taps),
+            (true, false) => self.filter_rows::<S, true, true>(plane, band, &taps),
         }
     }
 
     #[inline(always)]
-    fn filter_rows<const LIMITED: bool, const AT_EDGE: bool>(
+    fn filter_rows<S: Sample, const LIMITED: bool, const AT_EDGE: bool>(
         &self,
-        plane: &mut Rows<'_>,
+        plane: &mut Rows<'_, S>,
         band: &Band,
         taps: &Taps,
     ) {
@@ -279,7 +288,7 @@ impl Block {
                 let done = taps.filter::<LIMITED, AT_EDGE>(load);
                 let out = plane.row_mut(self.x, self.y + y, 8);
                 if let Some(out) = out.first_chunk_mut() {
-                    done.store(out);
+                    S::store(done, out);
                 }
             }
             return;
@@ -295,10 +304,9 @@ impl Block {
                 }
             };
             let done = taps.filter::<LIMITED, AT_EDGE>(load);
-            let mut out = [[0; 4]; 2];
-            let [low, high] = &mut out;
-            done.store_halves(low, high);
-            for (at, out) in out.iter().enumerate() {
+            let mut out = [S::default(); 8];
+            S::store(done, &mut out);
+            for (at, out) in out.as_chunks::<4>().0.iter().enumerate() {
                 plane
                     .row_mut(self.x, self.y + y + at, 4)
                     .copy_from_slice(out);
@@ -407,7 +415,7 @@ impl Taps {
 }
 
 /// The direction lines have in 8 by 8 samples of a band of luma, and how much they stand out.
-fn direction(band: &Plane, x: usize, depth: u8) -> (usize, u32) {
+fn direction(band: &Plane<u16>, x: usize, depth: u8) -> (usize, u32) {
     // 840 over how many samples a line has
     const SHARES: [i32; 9] = [0, 840, 420, 280, 210, 168, 140, 120, 105];
     let sums = sums(array::from_fn(|row| {

@@ -28,7 +28,32 @@ fn rows<'a, T, const N: usize>(
 /// See [`raise_bytes`](super::raise_bytes).
 #[target_feature(enable = "avx2")]
 pub(super) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], out: Rows<'_>) {
+    sum_bytes::<N, false>(lines, by, (1, 0), out);
+}
+
+/// See [`round_bytes`](super::round_bytes).
+#[target_feature(enable = "avx2")]
+pub(super) fn round_bytes<const N: usize>(
+    lines: Lines<'_, u8>,
+    by: [i16; N],
+    cut: (u32, i16),
+    out: Rows<'_>,
+) {
+    sum_bytes::<N, true>(lines, by, cut, out);
+}
+
+/// Sums that are `ROUNDED` by `shift` bits and less a `bias`, or have all bits.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn sum_bytes<const N: usize, const ROUNDED: bool>(
+    lines: Lines<'_, u8>,
+    by: [i16; N],
+    (shift, bias): (u32, i16),
+    out: Rows<'_>,
+) {
     let step = lines.step;
+    let (half, bias) = (_mm256_set1_epi16(1 << (shift - 1)), _mm256_set1_epi16(bias));
+    let shift = _mm_cvtsi32_si128(shift.cast_signed());
     let mut pairs = [_mm256_setzero_si256(); 4];
     for (pair, by) in pairs.iter_mut().zip(by.as_chunks::<2>().0) {
         *pair = _mm256_set1_epi16(by[0] & 0xFF | by[1] << 8);
@@ -47,6 +72,10 @@ pub(super) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], ou
                 let both = _mm256_inserti128_si256::<1>(low, _mm_unpackhi_epi8(one, other));
                 sum = _mm256_add_epi16(sum, _mm256_maddubs_epi16(both, *pair));
             }
+            if ROUNDED {
+                sum = _mm256_sra_epi16(_mm256_add_epi16(sum, half), shift);
+                sum = _mm256_sub_epi16(sum, bias);
+            }
             // SAFETY: `out` has 32 bytes.
             unsafe { _mm256_storeu_si256(out.as_mut_ptr().cast(), sum) };
             at += 16;
@@ -60,6 +89,10 @@ pub(super) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], ou
                 });
                 let both = _mm_unpacklo_epi8(one, other);
                 sum = _mm_add_epi16(sum, _mm_maddubs_epi16(both, _mm256_castsi256_si128(*pair)));
+            }
+            if ROUNDED {
+                let (half, bias) = (_mm256_castsi256_si128(half), _mm256_castsi256_si128(bias));
+                sum = _mm_sub_epi16(_mm_sra_epi16(_mm_add_epi16(sum, half), shift), bias);
             }
             // SAFETY: `out` has 16 bytes.
             unsafe { _mm_storeu_si128(out.as_mut_ptr().cast(), sum) };

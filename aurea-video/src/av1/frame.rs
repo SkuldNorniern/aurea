@@ -11,6 +11,7 @@ use super::header::{FrameHeader, SLOTS};
 use super::inter::field::{Path, field};
 use super::inter::{Scale, Source, Vector};
 use super::mode::Mode;
+use super::planes::{Planes, Stored};
 use super::quantize::Weights;
 use super::reference::Reference;
 use super::sequence::Sequence;
@@ -18,7 +19,6 @@ use super::sizes::{Block, Transform};
 use crate::Error;
 use crate::common::crew::threads;
 use crate::common::grid::Grid;
-use crate::common::picture::Plane;
 use crate::common::window::Window;
 
 /// What the headers tell.
@@ -132,11 +132,11 @@ impl Settings {
     }
 
     /// The samples of a reference.
-    pub(super) fn source(&self, reference: i8, plane: usize) -> Option<Source<'_>> {
+    pub(super) fn source<S: Stored>(&self, reference: i8, plane: usize) -> Option<Source<'_, S>> {
         let (reference, _) = self.reference(reference)?;
         let (width, height) = reference.size(plane);
         Some(Source {
-            plane: &reference.planes[plane],
+            plane: &S::all(&reference.planes)?[plane],
             width,
             height,
         })
@@ -242,7 +242,7 @@ pub(super) enum Unit {
 /// What the tiles leave.
 #[derive(Debug)]
 pub(super) struct Frame {
-    pub(super) planes: Vec<Plane>,
+    pub(super) planes: Planes,
     pub(super) cells: Cells,
     /// Transform sizes of luma, then chroma, in units of 4 of their samples.
     pub(super) transforms: [Grid<Transform>; 2],
@@ -265,7 +265,7 @@ pub(super) type Restored = (usize, (usize, usize), Unit);
 
 impl Frame {
     /// The shares of all tiles, and the planes.
-    pub(super) fn split(&mut self, settings: &Settings) -> (Vec<Share<'_>>, &mut [Plane]) {
+    pub(super) fn split(&mut self, settings: &Settings) -> (Vec<Share<'_>>, &mut Planes) {
         let tiles = &settings.header.tiles;
         let chroma = settings.shifts(1);
         let [luma, below] = &mut self.transforms;
@@ -292,14 +292,16 @@ impl Frame {
         /// Samples across the largest block.
         const LARGEST: usize = 128;
         let (columns, rows) = (settings.columns, settings.rows);
-        let mut planes = Vec::new();
         let mut units: [Grid<Unit>; 3] = Default::default();
-        for plane in 0..settings.planes() {
-            let (across, down) = settings.shifts(plane);
-            let whole = |units: usize| (4 * units).next_multiple_of(LARGEST);
-            planes.push(Plane::new(whole(columns) >> across, whole(rows) >> down)?);
-            units[plane] = Grid::new(settings.restoration_units(plane), Unit::None)?;
+        for (plane, units) in units.iter_mut().enumerate().take(settings.planes()) {
+            *units = Grid::new(settings.restoration_units(plane), Unit::None)?;
         }
+        let whole = |units: usize| (4 * units).next_multiple_of(LARGEST);
+        let sizes = (0..settings.planes()).map(|plane| {
+            let (across, down) = settings.shifts(plane);
+            (whole(columns) >> across, whole(rows) >> down)
+        });
+        let planes = Planes::new(settings.sequence.depth, sizes)?;
         let chroma = if settings.sequence.layout == Layout::Mono {
             (0, 0)
         } else {

@@ -58,6 +58,24 @@ pub(crate) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], ou
     });
 }
 
+/// [`raise_bytes`] whose sums are rounded by `shift` bits, then less a `bias`.
+#[inline]
+pub(crate) fn round_bytes<const N: usize>(
+    lines: Lines<'_, u8>,
+    by: [i16; N],
+    (shift, bias): (u32, i16),
+    out: Rows<'_>,
+) {
+    with_avx2!(x86::round_bytes(lines, by, (shift, bias), out));
+    in_lanes(lines, out, |lanes: [Short; N]| {
+        let mut sum = lanes[0].times(by[0]);
+        for (lane, by) in lanes.iter().zip(by).skip(1) {
+            sum = sum.plus(lane.times(by));
+        }
+        sum.round(shift, 0).minus(Short::all(bias))
+    });
+}
+
 /// The sums of values times their factors, made as short as `cut` tells.
 #[inline]
 pub(crate) fn raise<const N: usize>(lines: Lines<'_, u16>, by: [i16; N], cut: Cut, out: Rows<'_>) {

@@ -5,7 +5,8 @@ use core::array;
 use super::canvas::Canvas;
 use super::mode::{Kernel, Kernels};
 use super::sizes::Transform;
-use crate::common::lane::{Lane, round};
+use crate::common::lane::{Lane, Samples, Short, round};
+use crate::common::sample::{Sample, by_eight};
 
 /// Room for a transform while it is done.
 pub(super) struct Room<T> {
@@ -63,8 +64,8 @@ impl Target {
 }
 
 /// Adds what `coefficients` stand for: rows of the transform's width, 32 at most.
-pub(super) fn add<T: Lane>(
-    plane: &mut Canvas<'_>,
+pub(super) fn add<S: Sample, T: Lane>(
+    plane: &mut Canvas<'_, S>,
     target: Target,
     kernels: Kernels,
     coefficients: &[i32],
@@ -120,9 +121,9 @@ impl Target {
     }
 
     /// Transforms 8 columns of the `used` rows there are, and adds them.
-    fn down<T: Lane>(
+    fn down<S: Sample, T: Lane>(
         self,
-        plane: &mut Canvas<'_>,
+        plane: &mut Canvas<'_, S>,
         kernel: Kernel,
         part: usize,
         used: usize,
@@ -140,20 +141,17 @@ impl Target {
         let most = self.most();
         for (at, lane) in lanes[..height].iter().enumerate() {
             let row = plane.row_mut(self.x + 8 * part, self.y + at, width.min(8));
-            if let Some(row) = row.first_chunk_mut::<8>() {
-                lane.add_to::<4>(row, most);
-            } else {
-                let mut whole = [0; 8];
-                whole[..4].copy_from_slice(row);
-                lane.add_to::<4>(&mut whole, most);
-                row.copy_from_slice(&whole[..4]);
-            }
+            by_eight(row, |row| {
+                let mut samples = S::widened(row);
+                lane.add_to::<4>(&mut samples, most);
+                S::store(Short::load(&samples), row);
+            });
         }
     }
 }
 
 /// [`add`] for a DCT with only its first coefficient: all samples change alike.
-pub(super) fn add_flat(plane: &mut Canvas<'_>, target: Target, coefficient: i32) {
+pub(super) fn add_flat<S: Sample>(plane: &mut Canvas<'_, S>, target: Target, coefficient: i32) {
     let limit = target.between();
     let mut value = coefficient;
     if target.is_oblong() {
@@ -163,13 +161,17 @@ pub(super) fn add_flat(plane: &mut Canvas<'_>, target: Target, coefficient: i32)
     let value = round(scale(value, 2896), 4);
     for row in 0..target.transform.height() {
         for out in plane.row_mut(target.x, target.y + row, target.transform.width()) {
-            *out = (i32::from(*out) + value).clamp(0, target.most().into()) as u16;
+            *out = S::of((out.value() + value).clamp(0, target.most().into()));
         }
     }
 }
 
 /// [`add`] for 4 by 4 samples coded without loss, a Walsh-Hadamard transform.
-pub(super) fn add_lossless(plane: &mut Canvas<'_>, target: Target, coefficients: &[i32]) {
+pub(super) fn add_lossless<S: Sample>(
+    plane: &mut Canvas<'_, S>,
+    target: Target,
+    coefficients: &[i32],
+) {
     let mut values = [[0; 4]; 4];
     for (row, coefficients) in values.iter_mut().zip(coefficients.as_chunks().0) {
         *row = hadamard(coefficients.map(|value| value >> 2));
@@ -183,7 +185,8 @@ pub(super) fn add_lossless(plane: &mut Canvas<'_>, target: Target, coefficients:
     for (at, row) in values.iter().enumerate() {
         let out = plane.row_mut(target.x, target.y + at, 4);
         for (out, &value) in out.iter_mut().zip(row) {
-            *out = (i32::from(*out).wrapping_add(value)).clamp(0, target.most().into()) as u16;
+            let sum = out.value().wrapping_add(value);
+            *out = S::of(sum.clamp(0, target.most().into()));
         }
     }
 }
