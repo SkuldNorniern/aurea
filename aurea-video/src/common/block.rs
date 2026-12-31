@@ -54,14 +54,21 @@ impl<'a, S: Copy> Source<'a, S> {
                 self.stride,
             );
         }
-        let clamped = |at: i32, by: usize, end: usize| {
-            at.saturating_add(by as i32).clamp(0, end as i32 - 1) as usize
-        };
+        // the columns before the picture, and those up to its end
+        let end = |at: i32| at.clamp(0, width as i32) as usize;
+        let before = end(x.saturating_neg());
+        let inside = end((self.size.0 as i32).saturating_sub(x)).max(before);
+        let from = x.max(0) as usize;
         for (row, out) in edge.chunks_mut(stride).take(height).enumerate() {
-            let row = &self.samples[clamped(y, row, self.size.1) * self.stride..];
-            for (column, out) in out[..width].iter_mut().enumerate() {
-                *out = row[clamped(x, column, self.size.0)];
+            let y = y
+                .saturating_add(row as i32)
+                .clamp(0, self.size.1 as i32 - 1);
+            let row = &self.samples[y as usize * self.stride..][..self.size.0];
+            out[..before].fill(row[0]);
+            if inside > before {
+                out[before..inside].copy_from_slice(&row[from..][..inside - before]);
             }
+            out[inside..width].fill(row[self.size.0 - 1]);
         }
         (edge, stride)
     }

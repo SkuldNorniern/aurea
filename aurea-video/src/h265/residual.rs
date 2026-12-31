@@ -302,15 +302,18 @@ impl<'a> Reader<'a> {
         let first = shape.there(number > 0);
         let chroma = usize::from(shape.block.plane > 0);
         let plain = THERE + 42 + chroma;
-        for turn in (1..from).rev() {
-            let context = if shape.is_plain {
-                plain
-            } else {
-                first + usize::from(near[turn])
-            };
-            if self.coder.flag(context) {
-                found.add(turn);
+        let window = if shape.is_plain { plain } else { first };
+        if let Some(contexts) = self.coder.state.contexts[window..].first_chunk_mut::<16>() {
+            // both stay in registers so
+            let mut reader = self.coder.reader;
+            let mut now = *found;
+            for turn in (1..from).rev() {
+                let more = if shape.is_plain { 0 } else { near[turn & 15] };
+                let is_there = reader.read(&mut contexts[usize::from(more & 15)]);
+                now.add_if(turn, is_there);
             }
+            self.coder.reader = reader;
+            *found = now;
         }
         if from == 0 {
             return;
@@ -469,7 +472,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The coefficients of a part that are there, by when they come, the last one first.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Found {
     turns: [u8; 16],
     count: usize,
@@ -478,7 +481,13 @@ struct Found {
 impl Found {
     #[inline(always)]
     fn add(&mut self, turn: usize) {
+        self.add_if(turn, true);
+    }
+
+    /// Without a branch, as nobody can tell which are there.
+    #[inline(always)]
+    fn add_if(&mut self, turn: usize, is_there: bool) {
         self.turns[self.count & 15] = turn as u8;
-        self.count += 1;
+        self.count += usize::from(is_there);
     }
 }
