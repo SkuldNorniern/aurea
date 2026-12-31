@@ -4,18 +4,21 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
+use core::mem::take;
 
 use super::cdf::Statistics;
-use super::frame::{Frame, Settings};
+use super::frame::{Frame, Settings, Share};
 use super::header::{self, Header, Kind as FrameKind, SLOTS};
 use super::obu::{Kind, Layer, Units};
+use super::paint;
+use super::queue::Strip;
 use super::reference::{Reference, still};
 use super::sequence::Sequence;
 use super::tile::Tile;
 use super::{Selection, Still, deblock, directional, restore, superres};
 use crate::Error;
 use crate::common::bits::Bits;
-use crate::common::crew;
+use crate::common::crew::{self, Giver, Taker, pipe};
 
 /// Decodes an AV1 stream a packet at a time, in the order they are stored.
 ///
@@ -50,6 +53,8 @@ struct Open {
     /// Those at the end of the tile that later frames start from.
     statistics: Option<Statistics>,
     next: usize,
+    /// What was read of it before its last tiles came, in the order of [`Pipes`].
+    early: Vec<Option<Strip>>,
 }
 
 impl Debug for Decoder {
@@ -163,6 +168,7 @@ impl Decoder {
             frame,
             statistics: None,
             next: 0,
+            early: Vec::new(),
         }));
         Ok(bits.bytes())
     }
@@ -211,6 +217,55 @@ impl Decoder {
     }
 }
 
+/// What a thread does.
+enum Job<'a> {
+    /// Reads the tile of that number.
+    Read(usize, Share<'a>, &'a [u8], Vec<Giver<Strip>>),
+    Paint(paint::Row<'a>),
+}
+
+/// What hands on each row of superblocks: from each tile, and to each row, a tile across after the
+/// other. A frame that copies from itself is painted as a single row.
+type Pipes = (Vec<Vec<Giver<Strip>>>, Vec<Vec<Taker<Strip>>>);
+
+/// The data of `count` tiles, before all but the last of which is its size.
+fn cut(mut data: &[u8], count: usize, size_bytes: usize) -> Result<Vec<&[u8]>, Error> {
+    let mut all = Vec::with_capacity(count);
+    for _ in 1..count {
+        let (size, rest) = data.split_at_checked(size_bytes).ok_or(Error::Damaged)?;
+        let size = size.iter().rev();
+        let size = size.fold(0, |size, &byte| size << 8 | usize::from(byte)) + 1;
+        let (tile, rest) = rest.split_at_checked(size).ok_or(Error::Damaged)?;
+        all.push(tile);
+        data = rest;
+    }
+    all.push(data);
+    Ok(all)
+}
+
+fn pipes(settings: &Settings) -> Pipes {
+    let tiles = &settings.header.tiles;
+    let side = settings.superblock().rows();
+    let mut givers = Vec::with_capacity(tiles.count());
+    let mut takers: Vec<Vec<_>> = Vec::new();
+    takers.resize_with(settings.rows.div_ceil(side), Vec::new);
+    for down in 0..tiles.rows.count() {
+        let [first, end] = tiles.rows.span(down);
+        for _ in 0..tiles.columns.count() {
+            let own = (first / side..end.div_ceil(side)).map(|row| {
+                let (giver, taker) = pipe();
+                takers[row].push(taker);
+                giver
+            });
+            givers.push(own.collect());
+        }
+    }
+    if settings.header.block_copy {
+        takers = Vec::from([takers.into_iter().flatten().collect()]);
+    }
+    (givers, takers)
+}
+
 impl Open {
     fn read_tiles(&mut self, data: &[u8]) -> Result<(), Error> {
         let tiles = &self.settings.header.tiles;
@@ -223,32 +278,47 @@ impl Open {
         if first != self.next || last < first || last >= tiles.count() {
             return Err(Error::Damaged);
         }
-        let mut data = data.get(bits.bytes()..).ok_or(Error::Damaged)?;
-        let columns = tiles.columns.count();
-        let shares = self.frame.split(&self.settings);
-        let mut jobs = Vec::with_capacity(last - first + 1);
-        for (at, share) in shares.into_iter().enumerate().take(last + 1).skip(first) {
-            let mut tile = data;
-            if at < last {
-                let (size, rest) = data
-                    .split_at_checked(tiles.size_bytes)
-                    .ok_or(Error::Damaged)?;
-                let size = size.iter().rev();
-                let size = size.fold(0, |size, &byte| size << 8 | usize::from(byte)) + 1;
-                (tile, data) = rest.split_at_checked(size).ok_or(Error::Damaged)?;
-            }
-            jobs.push(((at % columns, at / columns), share, tile));
-        }
+        let data = data.get(bits.bytes()..).ok_or(Error::Damaged)?;
+        let data = cut(data, last - first + 1, tiles.size_bytes)?;
+        let is_whole = last + 1 == tiles.count();
         let settings = &self.settings;
-        let done = crew::each(jobs, settings.threads, |(place, share, tile)| {
-            Tile::new(settings, share, place, tile)?.decode()
+        let (mut givers, mut takers) = pipes(settings);
+        for (taker, early) in takers.iter_mut().flatten().zip(self.early.drain(..)) {
+            if let Some(strip) = early {
+                let (giver, there) = pipe();
+                giver.give(strip);
+                *taker = there;
+            }
+        }
+        let (shares, planes) = self.frame.split(settings);
+        let read = shares.into_iter().zip(&mut givers).enumerate().skip(first);
+        let mut jobs: Vec<_> = read
+            .zip(data)
+            .map(|((at, (share, givers)), data)| Job::Read(at, share, data, take(givers)))
+            .collect();
+        let mut waiting = Vec::new();
+        if is_whole {
+            let rows = paint::rows(settings, planes, takers);
+            jobs.extend(rows.into_iter().map(Job::Paint));
+        } else {
+            waiting = takers;
+        }
+        // nobody waits for the tiles that come later
+        drop(givers);
+        let done = crew::each(jobs, settings.threads, |job| match job {
+            Job::Read(at, share, data, givers) => {
+                let tile = Tile::new(settings, share, at, data)?;
+                tile.read(givers).map(Some)
+            }
+            Job::Paint(row) => row.paint().map(|()| None),
         })?;
-        for (units, statistics) in done {
+        for (units, statistics) in done.into_iter().flatten() {
             for (plane, (column, row), unit) in units {
                 *self.frame.units[plane].at_mut(column, row) = unit;
             }
             self.statistics = statistics.or(self.statistics.take());
         }
+        self.early = waiting.iter().flatten().map(Taker::take).collect();
         self.next = last + 1;
         Ok(())
     }

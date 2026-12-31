@@ -134,6 +134,10 @@ impl Settings {
         })
     }
 
+    pub(super) fn superblock(&self) -> Block {
+        Block::square(if self.sequence.large_blocks { 5 } else { 4 })
+    }
+
     pub(super) fn planes(&self) -> usize {
         self.sequence.layout.planes()
     }
@@ -245,7 +249,6 @@ pub(super) struct Frame {
 /// What one tile changes of a frame.
 #[derive(Debug)]
 pub(super) struct Share<'a> {
-    pub(super) planes: Vec<Window<'a, u16>>,
     pub(super) cells: Window<'a, Cell>,
     pub(super) transforms: [Window<'a, Transform>; 2],
     pub(super) directional: Window<'a, Option<u8>>,
@@ -256,17 +259,10 @@ pub(super) struct Share<'a> {
 pub(super) type Restored = (usize, (usize, usize), Unit);
 
 impl Frame {
-    /// The shares of all tiles.
-    pub(super) fn split(&mut self, settings: &Settings) -> Vec<Share<'_>> {
+    /// The shares of all tiles, and the planes.
+    pub(super) fn split(&mut self, settings: &Settings) -> (Vec<Share<'_>>, &mut [Plane]) {
         let tiles = &settings.header.tiles;
         let chroma = settings.shifts(1);
-        let planes = self.planes.iter_mut().enumerate();
-        let mut planes: Vec<_> = planes
-            .map(|(at, plane)| {
-                let shifts = settings.shifts(at);
-                tiles.windows(&mut plane.samples, plane.stride, shifts)
-            })
-            .collect();
         let [luma, below] = &mut self.transforms;
         let luma = tiles.windows(&mut luma.values, luma.columns, (2, 2));
         let shifts = (2 + chroma.0, 2 + chroma.1);
@@ -276,15 +272,15 @@ impl Frame {
         let directional = &mut self.directional;
         let directional = tiles.windows(&mut directional.values, directional.columns, (6, 6));
         let shares = grids.zip(directional);
-        shares
+        let shares = shares
             .map(|((cells, (luma, below)), directional)| Share {
-                planes: planes.iter_mut().filter_map(Iterator::next).collect(),
                 cells,
                 transforms: [luma, below],
                 directional,
                 units: Vec::new(),
             })
-            .collect()
+            .collect();
+        (shares, &mut self.planes)
     }
 
     pub(super) fn new(settings: &Settings) -> Result<Self, Error> {

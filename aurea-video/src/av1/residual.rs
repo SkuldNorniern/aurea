@@ -1,20 +1,17 @@
-//! Reads the coefficients of a block and puts its samples together (5.11.34 to 5.11.48 and 7.12 of
-//! the specification).
+//! Reads the coefficients of a block (5.11.34 to 5.11.48 and 7.12 of the specification).
 
 use alloc::boxed::Box;
 use core::mem::take;
 
 use super::block::Current;
 use super::mode::{Class, Kernels, Mode, Set};
-use super::predict::{Area, Direction, Predictor, signed_round};
 use super::quantize::Steps;
+use super::queue::{Part, Read, Work, word};
 use super::sizes::{Block, Transform};
 use super::symbols::Symbols;
 use super::tables::{Order, scan};
 use super::tile::Tile;
-use super::transform::{Room, Target, add, add_flat, add_lossless};
 use crate::Error;
-use crate::common::lane::{Long, Short};
 
 /// Cells from one row of sizes to the next: the longest one and 4 more, which are read past its end.
 const STRIDE: usize = 32 + 4;
@@ -27,11 +24,6 @@ pub(super) struct Levels {
     sizes: [u16; STRIDE * STRIDE],
     /// The places of those that are not zero, the last one first.
     used: [u16; 32 * 32],
-    /// What they stand for, in rows of the width.
-    values: [i32; 32 * 32],
-    /// For samples of 8 bits, and for others.
-    room: Room<Short>,
-    wide_room: Room<Long>,
 }
 
 impl Levels {
@@ -39,84 +31,79 @@ impl Levels {
         Box::new(Self {
             sizes: [0; STRIDE * STRIDE],
             used: [0; 32 * 32],
-            values: [0; 32 * 32],
-            room: Room::new(),
-            wide_room: Room::new(),
         })
     }
 }
 
-/// A transform of one plane, `column` and `row` in units of 4 of its samples.
-#[derive(Clone, Copy)]
-struct Part {
-    plane: usize,
-    column: usize,
-    row: usize,
-    transform: Transform,
-}
-
-/// Coefficients that were read.
-struct Read {
-    count: usize,
-    /// Rows up to the last one that has any.
-    rows: usize,
-    kernels: Kernels,
-}
-
-/// How the rest of a block's transforms are done.
-struct Work<'a> {
+/// How the coefficients of a block's transforms are read.
+struct Plan<'a> {
     current: &'a Current,
-    /// Where luma ends, for chroma that follows it.
-    luma_end: (usize, usize),
     steps: [Steps<'a>; 3],
-    /// Whether a smooth block is beside this one, in luma, then chroma.
-    smooth: [bool; 2],
 }
 
 impl Tile<'_> {
-    /// Predicts the block's samples and adds what the coefficients stand for.
-    pub(super) fn reconstruct(&mut self, current: &Current) -> Result<(), Error> {
+    /// Reads the coefficients of the block, and keeps it to be painted.
+    pub(super) fn read_residual(&mut self, current: &Current) -> Result<(), Error> {
         /// Units across the largest part done in one go.
         const CHUNK: usize = 16;
         let block = current.block;
         let planes = if current.chroma { 3 } else { 1 };
         let segment = &self.settings.header.segments.all[usize::from(current.segment)];
         let quantizer = segment.quantizer(self.quantizer);
-        let mut work = Work {
+        let plan = Plan {
             current,
-            luma_end: (0, 0),
             steps: [0, 1, 2].map(|plane| Steps::new(self.settings, plane, quantizer, segment)),
-            smooth: [
-                self.is_beside_smooth(current, 0),
-                self.is_beside_smooth(current, 1),
-            ],
         };
+        let mut work = self.work(current);
         let part = Block::new(block.across.min(4), block.down.min(4));
         for down in (0..block.rows()).step_by(CHUNK) {
             for across in (0..block.columns()).step_by(CHUNK) {
                 for plane in 0..planes {
-                    self.reconstruct_part(&mut work, plane, (across, down), part)?;
+                    self.read_chunk(&plan, plane, (across, down), part)?;
                 }
             }
         }
+        work.part_count = self.strip.parts.len() - work.parts;
+        work.other_count = self.strip.others.len() - work.others;
+        self.strip.blocks.push(work);
         Ok(())
     }
 
+    /// The block with what comes before its transforms.
+    fn work(&mut self, current: &Current) -> Work {
+        let is_smooth = |chroma| !current.copied && self.is_beside_smooth(current, chroma);
+        let smooth = [is_smooth(0), is_smooth(1)];
+        let others = self.strip.others.len();
+        let shares = self.find_others(current);
+        let strip = &self.strip;
+        Work {
+            current: *current,
+            smooth,
+            parts: strip.parts.len(),
+            part_count: 0,
+            words: strip.words.len(),
+            palette: strip.palettes.len().saturating_sub(1),
+            others,
+            other_count: 0,
+            shares,
+        }
+    }
+
     /// Does the transforms of 64 by 64 samples at most, `across` and `down` in the block.
-    fn reconstruct_part(
+    fn read_chunk(
         &mut self,
-        work: &mut Work<'_>,
+        plan: &Plan<'_>,
         plane: usize,
         (across, down): (usize, usize),
         part: Block,
     ) -> Result<(), Error> {
-        let current = work.current;
+        let current = plan.current;
         let shifts = self.settings.shifts(plane);
         let size = part.on_plane(shifts);
         let column = (current.column >> shifts.0) + (across >> shifts.0);
         let row = (current.row >> shifts.1) + (down >> shifts.1);
         if plane == 0 && current.copied && !current.lossless {
-            return self.reconstruct_tree(work, (column, row), size);
+            return self.read_tree(plan, (column, row), size);
         }
         let transform = if current.lossless {
             Transform::T4
@@ -128,22 +115,16 @@ impl Tile<'_> {
         };
         for y in (row..row + size.rows()).step_by(transform.rows()) {
             for x in (column..column + size.columns()).step_by(transform.columns()) {
-                let part = Part {
-                    plane,
-                    column: x,
-                    row: y,
-                    transform,
-                };
-                self.reconstruct_transform(work, part)?;
+                self.read_transform(plan, plane, (x, y), transform)?;
             }
         }
         Ok(())
     }
 
     /// Does the luma of a copied block, whose transforms have sizes of their own.
-    fn reconstruct_tree(
+    fn read_tree(
         &mut self,
-        work: &mut Work<'_>,
+        plan: &Plan<'_>,
         (column, row): (usize, usize),
         block: Block,
     ) -> Result<(), Error> {
@@ -152,50 +133,52 @@ impl Tile<'_> {
         }
         let whole = self.frame.cells.at(column, row).transform;
         if block.across <= whole.across && block.down <= whole.down {
-            let part = Part {
-                plane: 0,
-                column,
-                row,
-                transform: Transform::new(block.across, block.down),
-            };
-            return self.reconstruct_transform(work, part);
+            let transform = Transform::new(block.across, block.down);
+            return self.read_transform(plan, 0, (column, row), transform);
         }
         let smaller = Transform::new(block.across, block.down).split();
         let half = Block::new(smaller.across, smaller.down);
         for y in (row..row + block.rows()).step_by(half.rows()) {
             for x in (column..column + block.columns()).step_by(half.columns()) {
-                self.reconstruct_tree(work, (x, y), half)?;
+                self.read_tree(plan, (x, y), half)?;
             }
         }
         Ok(())
     }
 
-    fn reconstruct_transform(&mut self, work: &mut Work<'_>, part: Part) -> Result<(), Error> {
-        let (columns, rows) = self.settings.units(part.plane);
-        if part.column >= columns || part.row >= rows {
+    fn read_transform(
+        &mut self,
+        plan: &Plan<'_>,
+        plane: usize,
+        (column, row): (usize, usize),
+        transform: Transform,
+    ) -> Result<(), Error> {
+        let (columns, rows) = self.settings.units(plane);
+        if column >= columns || row >= rows {
             return Ok(());
         }
-        let Part {
-            plane, transform, ..
-        } = part;
-        let current = work.current;
-        if !current.copied {
-            self.predict(work, part);
-            if plane == 0 {
-                work.luma_end = (
-                    4 * part.column + transform.width(),
-                    4 * part.row + transform.height(),
-                );
-            }
-        }
+        let mut part = Part {
+            plane,
+            column,
+            row,
+            transform,
+            above_right: false,
+            below_left: false,
+            read: Read::default(),
+        };
+        let current = plan.current;
+        let (across, down) = self.in_superblock(part);
+        let done = &self.done[plane];
+        part.above_right = done[down] >> (across + transform.columns() + 1) & 1 == 1;
+        part.below_left = done[down + transform.rows() + 1] >> across & 1 == 1;
         if !current.skip {
-            let read = self.read_coefficients(work, part)?;
-            if read.count > 0 {
-                self.add(work, part, &read);
-            }
+            part.read = self.read_coefficients(plan, part)?;
+        }
+        if !current.copied || part.read.count > 0 {
+            self.strip.parts.push(part);
         }
         self.frame.transforms[usize::from(plane > 0)].fill(
-            (part.column, part.row),
+            (column, row),
             (transform.columns(), transform.rows()),
             transform,
         );
@@ -205,7 +188,7 @@ impl Tile<'_> {
 
     /// Where a part is in the superblock.
     fn in_superblock(&self, part: Part) -> (usize, usize) {
-        let mask = self.superblock().columns() - 1;
+        let mask = self.settings.superblock().columns() - 1;
         let (across, down) = self.settings.shifts(part.plane);
         (part.column & (mask >> across), part.row & (mask >> down))
     }
@@ -216,97 +199,6 @@ impl Tile<'_> {
         let bits = ((1_u64 << part.transform.columns()) - 1) << (x + 1);
         for row in &mut self.done[part.plane][y + 1..][..part.transform.rows()] {
             *row |= bits;
-        }
-    }
-
-    fn predict(&mut self, work: &Work<'_>, part: Part) {
-        let current = work.current;
-        let chroma = usize::from(part.plane > 0);
-        let (x, y) = (4 * part.column, 4 * part.row);
-        let shifts = self.settings.shifts(part.plane);
-        let first = (current.column >> shifts.0, current.row >> shifts.1);
-        if current.palettes[chroma] > 0 {
-            let inside = (x - 4 * first.0, y - 4 * first.1);
-            for row in 0..part.transform.height() {
-                let out = self.frame.planes[part.plane].row_mut(x, y + row, part.transform.width());
-                self.palettes
-                    .row(part.plane, (inside.0, inside.1 + row), out);
-            }
-            return;
-        }
-        let (across, down) = self.in_superblock(part);
-        let done = &self.done[part.plane];
-        let (columns, rows) = self.settings.units(part.plane);
-        let area = Area {
-            x,
-            y,
-            transform: part.transform,
-            above: current.above[chroma] || part.row > first.1,
-            left: current.left[chroma] || part.column > first.0,
-            above_right: done[down] >> (across + part.transform.columns() + 1) & 1 == 1,
-            below_left: done[down + part.transform.rows() + 1] >> across & 1 == 1,
-            width: 4 * columns,
-            height: 4 * rows,
-            depth: self.settings.sequence.depth,
-        };
-        let mode = current.modes[chroma];
-        let angle = mode
-            .angle()
-            .map(|angle| angle + 3 * i32::from(current.angles[chroma]));
-        let plane = &mut self.frame.planes[part.plane];
-        let mut predictor = Predictor::new(plane, &area, angle);
-        if let Some(filter) = current.recursive.filter(|_| chroma == 0) {
-            predictor.recursive(plane, filter);
-        } else if let Some(angle) = angle {
-            let filtered = self.settings.sequence.edge_filter;
-            let filter = filtered.then_some(work.smooth[chroma]);
-            predictor.directional(plane, Direction { angle, filter });
-        } else {
-            predictor.predict(plane, mode);
-        }
-        if mode == Mode::FromLuma {
-            self.follow_luma(work, part);
-        }
-    }
-
-    /// Adds the detail of luma to chroma.
-    fn follow_luma(&mut self, work: &Work<'_>, part: Part) {
-        let (across, down) = self.settings.shifts(part.plane);
-        let (width, height) = (part.transform.width(), part.transform.height());
-        let (x, y) = (4 * part.column, 4 * part.row);
-        let [luma, chroma @ ..] = &mut self.frame.planes[..] else {
-            return;
-        };
-        let mut detail = [[0_i32; 32]; 32];
-        let last = (
-            work.luma_end.0 - (1 << across),
-            work.luma_end.1 - (1 << down),
-        );
-        for (at, line) in detail[..height].iter_mut().enumerate() {
-            let top = ((y + at) << down).min(last.1);
-            for (at, out) in line[..width].iter_mut().enumerate() {
-                let left = ((x + at) << across).min(last.0);
-                let mut sum = 0;
-                for row in top..=top + usize::from(down) {
-                    for &sample in luma.row(left, row, 1 << across) {
-                        sum += i32::from(sample);
-                    }
-                }
-                *out = sum << (3 - across - down);
-            }
-        }
-        let rows = detail[..height].iter();
-        let sum: i32 = rows.map(|line| line[..width].iter().sum::<i32>()).sum();
-        let bits = part.transform.across + part.transform.down + 4;
-        let average = (sum + (1 << (bits - 1))) >> bits;
-        let strength = i32::from(work.current.from_luma[part.plane - 1]);
-        let most = self.settings.most();
-        for (at, line) in detail[..height].iter().enumerate() {
-            let out = chroma[part.plane - 1].row_mut(x, y + at, width);
-            for (out, &luma) in out.iter_mut().zip(line) {
-                let more = signed_round(strength * (luma - average), 6);
-                *out = (i32::from(*out) + more).clamp(0, most) as u16;
-            }
         }
     }
 
@@ -333,37 +225,8 @@ impl Tile<'_> {
             || (current.left[chroma] && is_smooth(before(column, across), last(row, down)))
     }
 
-    fn add(&mut self, work: &Work<'_>, part: Part, read: &Read) {
-        let target = Target {
-            x: 4 * part.column,
-            y: 4 * part.row,
-            transform: part.transform,
-            depth: self.settings.sequence.depth,
-        };
-        let plane = &mut self.frame.planes[part.plane];
-        // all of them without loss
-        let rows = if work.current.lossless { 4 } else { read.rows };
-        let Levels {
-            values,
-            room,
-            wide_room,
-            ..
-        } = &mut *self.levels;
-        let values = &mut values[..rows * part.transform.coded().width()];
-        if work.current.lossless {
-            add_lossless(plane, target, values);
-        } else if read.count == 1 && read.kernels == Kernels::default() {
-            add_flat(plane, target, values[0]);
-        } else if target.depth == 8 {
-            add(plane, target, read.kernels, values, room);
-        } else {
-            add(plane, target, read.kernels, values, wide_room);
-        }
-        values.fill(0);
-    }
-
-    fn read_coefficients(&mut self, work: &Work<'_>, part: Part) -> Result<Read, Error> {
-        let current = work.current;
+    fn read_coefficients(&mut self, plan: &Plan<'_>, part: Part) -> Result<Read, Error> {
+        let current = plan.current;
         let Part {
             plane, transform, ..
         } = part;
@@ -378,11 +241,7 @@ impl Tile<'_> {
                 self.put_kernels(part, Kernels::default());
             }
             self.put_edges(part, 0);
-            return Ok(Read {
-                count: 0,
-                rows: 0,
-                kernels: Kernels::default(),
-            });
+            return Ok(Read::default());
         }
         let kernels = if plane == 0 {
             let kernels = self.read_kernels(current, transform);
@@ -412,10 +271,11 @@ impl Tile<'_> {
             Class::Down => self.read_sizes::<Down>(places, group),
             Class::Across => self.read_sizes::<Across>(places, group),
         };
-        let (edge, rows) = self.read_values(used, part, group, &work.steps[plane], kernels)?;
+        let (edge, rows) = self.read_values(used, part, group, &plan.steps[plane], kernels)?;
         self.put_edges(part, edge);
         Ok(Read {
-            count,
+            count: used,
+            is_first: count == 1,
             rows,
             kernels,
         })
@@ -456,7 +316,7 @@ impl Tile<'_> {
             chroma,
             ..
         } = group;
-        let Levels { sizes, used, .. } = &mut *self.levels;
+        let Levels { sizes, used } = &mut *self.levels;
         let bases = &mut cdfs.base[size][chroma];
         let ranges = &mut cdfs.range[size.min(3)][chroma];
         let shift = coded.across + 2;
@@ -521,10 +381,9 @@ impl Tile<'_> {
         let steps = steps.of(part.transform, kernels);
         let Levels {
             sizes,
-            values,
             used: places,
-            ..
         } = &mut *self.levels;
+        let words = &mut self.strip.words;
         let (mut sum, mut sign, mut rows) = (0_u32, 0, 0);
         for &spot in places[..used].iter().rev() {
             let (row, column) = place(spot, shift);
@@ -541,7 +400,7 @@ impl Tile<'_> {
                 level = level.wrapping_add(long(symbols)?) & 0xF_FFFF;
             }
             sum = sum.saturating_add(level);
-            values[usize::from(spot)] = steps.value(spot.into(), level, negative);
+            words.push(word(spot, steps.value(spot.into(), level, negative)));
             rows = rows.max(row + 1);
         }
         self.symbols = symbols.clone();

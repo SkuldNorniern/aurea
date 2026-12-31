@@ -1,11 +1,11 @@
 //! Blocks copied from elsewhere in the frame (7.11.3 of the specification).
 
 use super::block::Current;
-use super::tile::Tile;
+use super::paint::Painter;
 
-impl Tile<'_> {
-    /// Copies the samples.
-    pub(super) fn copy(&mut self, current: &Current) {
+impl Painter<'_> {
+    /// Copies the samples, in a tile between those columns and rows.
+    pub(super) fn copy(&mut self, current: &Current, [columns, rows]: [[usize; 2]; 2]) {
         let planes = if current.chroma { 3 } else { 1 };
         // whole samples, told in eighths
         let vector = current.inter.vectors[0];
@@ -15,18 +15,18 @@ impl Tile<'_> {
             let across = Way {
                 at: 4 * (current.column >> shifts.0),
                 len: 4 * size.columns(),
-                tile: self.columns.map(|at| (4 * at) >> shifts.0),
+                tile: columns.map(|at| (4 * at) >> shifts.0),
                 by: i32::from(vector.across) >> 3,
                 shift: shifts.0,
             };
             let down = Way {
                 at: 4 * (current.row >> shifts.1),
                 len: 4 * size.rows(),
-                tile: self.rows.map(|at| (4 * at) >> shifts.1),
+                tile: rows.map(|at| (4 * at) >> shifts.1),
                 by: i32::from(vector.down) >> 3,
                 shift: shifts.1,
             };
-            let plane = &mut self.frame.planes[plane];
+            let plane = &mut self.planes[plane];
             for y in 0..down.len {
                 let [first, second] = down.samples(y);
                 let mut line = [0; 128];

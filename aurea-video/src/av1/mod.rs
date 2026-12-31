@@ -7,6 +7,7 @@
 )]
 
 mod block;
+mod canvas;
 mod cdf;
 mod copy;
 mod deblock;
@@ -18,9 +19,11 @@ mod header;
 mod inter;
 mod mode;
 mod obu;
+mod paint;
 mod palette;
 mod predict;
 mod quantize;
+mod queue;
 mod reference;
 mod residual;
 mod restore;

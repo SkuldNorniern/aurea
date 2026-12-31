@@ -1,8 +1,8 @@
 //! Predicts samples from those around them (7.11.2 of the specification).
 
+use super::canvas::Canvas;
 use super::mode::Mode;
 use super::sizes::Transform;
-use crate::common::window::Window;
 
 /// Where the samples beside the first are in an [`Edge`]. There are some before it.
 const START: usize = 16;
@@ -48,7 +48,7 @@ pub(super) struct Predictor<'a> {
 
 impl<'a> Predictor<'a> {
     /// Takes the samples around `area`, as many as a prediction in the direction of `angle` needs.
-    pub(super) fn new(plane: &Window<'_, u16>, area: &'a Area, angle: Option<i32>) -> Self {
+    pub(super) fn new(plane: &Canvas<'_>, area: &'a Area, angle: Option<i32>) -> Self {
         let (width, height) = (area.transform.width(), area.transform.height());
         let (x, y) = (area.x, area.y);
         let middle = 1 << (area.depth - 1);
@@ -105,10 +105,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// The rows to predict, with the sample at the left of each.
-    fn rows<'b>(
-        &'b self,
-        plane: &'b mut Window<'_, u16>,
-    ) -> impl Iterator<Item = (&'b mut [u16], u16)> {
+    fn rows<'b>(&'b self, plane: &'b mut Canvas<'_>) -> impl Iterator<Item = (&'b mut [u16], u16)> {
         let width = self.width;
         plane
             .below_mut(self.area.x, self.area.y)
@@ -117,7 +114,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts without a direction.
-    pub(super) fn predict(&self, plane: &mut Window<'_, u16>, mode: Mode) {
+    pub(super) fn predict(&self, plane: &mut Canvas<'_>, mode: Mode) {
         match mode {
             Mode::Smooth => self.smooth(plane),
             Mode::SmoothVertical => self.smooth_vertical(plane),
@@ -127,7 +124,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn average(&self, plane: &mut Window<'_, u16>) {
+    fn average(&self, plane: &mut Canvas<'_>) {
         let sum = |edge: &[u16]| edge.iter().map(|&sample| u32::from(sample)).sum::<u32>();
         let (width, height) = (self.width as u32, self.height as u32);
         let (sum, count) = match (self.area.above, self.area.left) {
@@ -142,7 +139,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth(&self, plane: &mut Window<'_, u16>) {
+    fn smooth(&self, plane: &mut Canvas<'_>) {
         let (above, left) = (self.above(), self.left());
         let across = weights(self.width);
         let right = u32::from(above[self.width - 1]);
@@ -158,7 +155,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth_vertical(&self, plane: &mut Window<'_, u16>) {
+    fn smooth_vertical(&self, plane: &mut Canvas<'_>) {
         let above = self.above();
         let below = u32::from(self.left()[self.height - 1]);
         for ((row, _), &down) in self.rows(plane).zip(weights(self.height)) {
@@ -170,7 +167,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth_horizontal(&self, plane: &mut Window<'_, u16>) {
+    fn smooth_horizontal(&self, plane: &mut Canvas<'_>) {
         let across = weights(self.width);
         let right = u32::from(self.above()[self.width - 1]);
         for (row, left) in self.rows(plane) {
@@ -182,7 +179,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Takes the sample above, at the left or in the corner, whichever is nearest their plane.
-    fn paeth(&self, plane: &mut Window<'_, u16>) {
+    fn paeth(&self, plane: &mut Canvas<'_>) {
         let above = self.above();
         let corner = i32::from(self.above[START - 1]);
         for (row, left) in self.rows(plane) {
@@ -204,7 +201,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts 4 by 2 samples from those around them, then the next from these.
-    pub(super) fn recursive(&self, plane: &mut Window<'_, u16>, filter: u8) {
+    pub(super) fn recursive(&self, plane: &mut Canvas<'_>, filter: u8) {
         let taps = &RECURSIVE[usize::from(filter)];
         let most = (1 << self.area.depth) - 1;
         let (x, y) = (self.area.x, self.area.y);
@@ -239,7 +236,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts along a line.
-    pub(super) fn directional(&mut self, plane: &mut Window<'_, u16>, direction: Direction) {
+    pub(super) fn directional(&mut self, plane: &mut Canvas<'_>, direction: Direction) {
         let angle = direction.angle;
         let mut finer = [false; 2];
         if let Some(smooth) = direction.filter {
@@ -307,7 +304,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts from both edges, the line between them.
-    fn between(&self, plane: &mut Window<'_, u16>, angle: i32, [above, left]: [usize; 2]) {
+    fn between(&self, plane: &mut Canvas<'_>, angle: i32, [above, left]: [usize; 2]) {
         let (across, down) = (slope(180 - angle), slope(angle - 90));
         for (y, (row, _)) in self.rows(plane).enumerate() {
             let back = (y + 1) * across;

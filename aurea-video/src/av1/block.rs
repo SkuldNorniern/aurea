@@ -44,6 +44,11 @@ pub(super) struct Current {
 }
 
 impl Current {
+    /// Whether it needs no samples of its own frame.
+    pub(super) fn is_free(&self) -> bool {
+        self.inter.references[0] > 0 && !self.inter.is_blended_with_intra()
+    }
+
     /// What it leaves for others. `filter` is added to the loop filter's levels.
     fn cell(&self, filter: [i8; 4]) -> Cell {
         let inter = &self.inter;
@@ -94,12 +99,7 @@ impl Tile<'_> {
         if current.skip {
             self.clear_edges(current);
         }
-        if current.inter.references[0] > 0 {
-            self.predict_inter(current);
-        } else if current.copied {
-            self.copy(current);
-        }
-        self.reconstruct(current)
+        self.read_residual(current)
     }
 
     fn place(&self, column: usize, row: usize, block: Block) -> Current {
@@ -294,7 +294,7 @@ impl Tile<'_> {
     /// Reads changes of the quantizer and the loop filter, once in a superblock.
     fn read_changes(&mut self, current: &Current) {
         let deltas = &self.settings.header.deltas;
-        let whole = current.block == self.superblock();
+        let whole = current.block == self.settings.superblock();
         if !self.changes || (whole && current.skip) {
             self.changes = false;
             return;

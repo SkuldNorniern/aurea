@@ -2,18 +2,20 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::mem::take;
 
 use super::cdf::{Coefficients, Modes, Moves, Statistics};
 use super::frame::{Restored, Settings, Share, Unit};
 use super::header::RestorationKind;
-use super::inter::Room;
 use super::mode::Kernels;
 use super::palette::Palettes;
+use super::queue::Strip;
 use super::residual::Levels;
 use super::restore::has_pass;
 use super::sizes::Block;
 use super::symbols::Symbols;
 use crate::Error;
+use crate::common::crew::Giver;
 use crate::common::picture::filled;
 
 /// What was read at the edges of blocks, for each 4 samples of a plane: how large the coefficients
@@ -45,7 +47,8 @@ pub(super) struct Tile<'a> {
     pub(super) changes: bool,
     pub(super) quantizer: u8,
     pub(super) filter: [i8; 4],
-    pub(super) room: Room,
+    /// What was read of the row of superblocks.
+    pub(super) strip: Strip,
     /// Whether later frames start from its statistics.
     kept: bool,
     /// What the next restoration unit of each plane differs from.
@@ -96,15 +99,16 @@ impl Cut {
 }
 
 impl<'a> Tile<'a> {
-    /// The tile `at` across and down, with its `data`.
+    /// The tile of a number, with its `data`.
     pub(super) fn new(
         settings: &'a Settings,
         frame: Share<'a>,
-        at: (usize, usize),
+        number: usize,
         data: &'a [u8],
     ) -> Result<Self, Error> {
         let header = &settings.header;
-        let number = at.1 * header.tiles.columns.count() + at.0;
+        let across = header.tiles.columns.count();
+        let at = (number % across, number / across);
         let Statistics {
             modes,
             moves,
@@ -132,21 +136,24 @@ impl<'a> Tile<'a> {
             changes: false,
             quantizer: header.quantizer.base,
             filter: [0; 4],
-            room: if header.is_intra() {
-                Room::default()
-            } else {
-                Room::new()?
-            },
+            strip: Strip::default(),
             kept: header.keeps_statistics && number == header.tiles.kept,
             restored: [Before::START; 3],
         })
     }
 
-    /// Reads all blocks. Gives the restoration units that are in the tile, and its statistics when
-    /// they are kept.
-    pub(super) fn decode(mut self) -> Result<(Vec<Restored>, Option<Statistics>), Error> {
-        let block = self.superblock();
-        for row in (self.rows[0]..self.rows[1]).step_by(block.rows()) {
+    /// Reads all blocks, and hands each row of superblocks on. Gives the restoration units that are
+    /// in the tile, and its statistics when they are kept.
+    pub(super) fn read(
+        mut self,
+        givers: Vec<Giver<Strip>>,
+    ) -> Result<(Vec<Restored>, Option<Statistics>), Error> {
+        let block = self.settings.superblock();
+        let rows = (self.rows[0]..self.rows[1]).step_by(block.rows());
+        let mut sizes = [0; 3];
+        for (row, giver) in rows.zip(givers) {
+            // as much as before is likely needed again
+            self.strip = Strip::new([self.columns, self.rows], sizes);
             self.left = [[0; 32]; 3];
             for column in (self.columns[0]..self.columns[1]).step_by(block.columns()) {
                 self.changes = self.settings.header.deltas.quantizer.is_some();
@@ -154,6 +161,8 @@ impl<'a> Tile<'a> {
                 self.read_units(column, row);
                 self.read_part(column, row, block)?;
             }
+            sizes = self.strip.sizes();
+            giver.give(take(&mut self.strip));
         }
         let statistics = self.kept.then_some(Statistics {
             modes: self.modes,
@@ -163,14 +172,6 @@ impl<'a> Tile<'a> {
         Ok((self.frame.units, statistics))
     }
 
-    pub(super) fn superblock(&self) -> Block {
-        Block::square(if self.settings.sequence.large_blocks {
-            5
-        } else {
-            4
-        })
-    }
-
     pub(super) fn is_inside(&self, column: usize, row: usize) -> bool {
         (self.columns[0]..self.columns[1]).contains(&column)
             && (self.rows[0]..self.rows[1]).contains(&row)
@@ -178,7 +179,7 @@ impl<'a> Tile<'a> {
 
     /// Takes note of what is done around a superblock.
     fn start(&mut self, column: usize, row: usize) {
-        let units = self.superblock().columns();
+        let units = self.settings.superblock().columns();
         for plane in 0..self.settings.planes() {
             let (across, down) = self.settings.shifts(plane);
             let width = (self.columns[1] - column) >> across;
@@ -323,7 +324,7 @@ impl<'a> Tile<'a> {
         let Some(restoration) = &settings.header.restoration else {
             return;
         };
-        let size = self.superblock().columns();
+        let size = self.settings.superblock().columns();
         let superres = settings.header.size;
         for plane in 0..settings.planes() {
             let kind = restoration.kinds[plane];

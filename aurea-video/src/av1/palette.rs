@@ -21,7 +21,7 @@ type Colors = [u16; 8];
 /// The palettes of the block, and those around it for the next ones to take colours from.
 pub(super) struct Palettes {
     /// Of Y, Cb and Cr.
-    pub(super) colors: [Colors; 3],
+    colors: [Colors; 3],
     /// Of Y and Cb, for each 4 samples across the frame.
     above: Vec<[Colors; 2]>,
     /// For each 4 samples down the superblock.
@@ -54,7 +54,28 @@ impl Palettes {
         self.left[row..row + current.block.rows()].fill(colors);
     }
 
-    /// The colours of `count` samples of a row, `x` and `y` in the block.
+    /// The palettes of the block that was just read.
+    pub(super) fn palette(&self, current: &Current) -> Palette {
+        let len = SIDE * 4 * current.block.rows();
+        let map = |at: usize| match current.palettes[at] {
+            0 => Vec::new(),
+            _ => self.maps[at][..len].to_vec(),
+        };
+        Palette {
+            colors: self.colors,
+            maps: [map(0), map(1)],
+        }
+    }
+}
+
+/// The colours of a block, and which one each sample has.
+pub(super) struct Palette {
+    colors: [Colors; 3],
+    maps: [Vec<u8>; 2],
+}
+
+impl Palette {
+    /// The colours of samples of a row, `x` and `y` in the block.
     pub(super) fn row(&self, plane: usize, (x, y): (usize, usize), out: &mut [u16]) {
         let map = &self.maps[usize::from(plane > 0)][y * SIDE + x..];
         for (out, &color) in out.iter_mut().zip(map) {
@@ -204,6 +225,9 @@ impl Tile<'_> {
                 plane > 0,
                 &mut self.palettes.maps[plane],
             );
+        }
+        if current.palettes != [0; 2] {
+            self.strip.palettes.push(self.palettes.palette(current));
         }
     }
 }

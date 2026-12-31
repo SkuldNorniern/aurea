@@ -7,7 +7,9 @@ use super::super::block::Current;
 use super::super::frame::{Cell, Settings};
 use super::super::header::Motion;
 use super::super::mode::Mode;
+use super::super::paint::Painter;
 use super::super::predict::{Area, Direction, Predictor};
+use super::super::queue::Other;
 use super::super::sizes::{Block, Transform};
 use super::super::tile::Tile;
 use super::blend::{self, Blend};
@@ -59,34 +61,35 @@ struct Origin {
 }
 
 impl Origin {
-    fn of(cell: &Cell) -> Self {
+    fn of(other: &Other) -> Self {
         Self {
-            reference: cell.references[0],
-            vector: cell.vectors[0],
-            filters: cell.filters,
+            reference: other.reference,
+            vector: other.vector,
+            filters: other.filters,
             matrix: None,
         }
     }
 }
 
 impl Tile<'_> {
-    /// Predicts a block from other frames.
-    pub(in super::super) fn predict_inter(&mut self, current: &Current) {
-        let mut room = take(&mut self.room);
-        let planes = if current.chroma { 3 } else { 1 };
-        for plane in 0..planes {
-            if plane == 0 || !self.predict_shared(&mut room, current, plane) {
-                self.predict_plane(&mut room, current, plane);
-            }
+    /// Keeps the other blocks whose motion a block is predicted with too. Tells whether they share
+    /// its chroma.
+    pub(in super::super) fn find_others(&mut self, current: &Current) -> bool {
+        if current.inter.references[0] <= 0 {
+            return false;
         }
-        self.room = room;
+        if current.inter.shape == Shape::Overlapped {
+            self.find_around(current);
+            return false;
+        }
+        current.chroma && self.find_shared(current)
     }
 
-    /// Predicts chroma that several small blocks share, each part as its own block. Tells whether
-    /// it is so.
-    fn predict_shared(&mut self, room: &mut Room, current: &Current, plane: usize) -> bool {
+    /// The small blocks whose chroma the last of them has, and itself. `false` when that is only
+    /// its own.
+    fn find_shared(&mut self, current: &Current) -> bool {
         let block = current.block;
-        let shifts = self.settings.shifts(plane);
+        let shifts = self.settings.shifts(1);
         let before = |at: usize, side: u8, shift: u8| {
             // where the first of them starts
             if side < shift { at - 1 } else { at }
@@ -96,42 +99,137 @@ impl Tile<'_> {
         if (column, row) == (current.column, current.row) {
             return false;
         }
-        let places = |first: usize, own: usize| first..=own;
         let cells = &self.frame.cells;
-        let all_move = places(row, current.row).all(|row| {
-            places(column, current.column).all(|column| cells.at(column, row).references[0] > 0)
-        });
-        if !all_move {
+        let places = (row..=current.row)
+            .flat_map(|row| (column..=current.column).map(move |column| (column, row)));
+        let mut all = places.clone().map(|(column, row)| cells.at(column, row));
+        if !all.all(|cell| cell.references[0] > 0) {
             return false;
         }
+        let others = places.map(|(column, row)| Other::of(cells.at(column, row), false, (0, 0)));
+        self.strip.others.extend(others);
+        true
+    }
+
+    /// The blocks above and at the left whose predictions are mixed in near them.
+    fn find_around(&mut self, current: &Current) {
+        /// Most units of 4 samples one of the others is used for.
+        const LONGEST: usize = 16;
+        /// Most of the others.
+        const MOST: u8 = 4;
+        let block = current.block;
+        let cells = &self.frame.cells;
+        let others = &mut self.strip.others;
+        if current.above[0] {
+            let end = (current.column + block.columns()).min(self.settings.columns);
+            let mut column = current.column;
+            let mut left = block.across.min(MOST);
+            while left > 0 && column < end {
+                let cell = cells.at(column | 1, current.row - 1);
+                let step = cell.block.columns().clamp(2, LONGEST);
+                if cell.references[0] > 0 {
+                    left -= 1;
+                    others.push(Other::of(cell, true, (column, step)));
+                }
+                column += step;
+            }
+        }
+        if current.left[0] {
+            let end = (current.row + block.rows()).min(self.settings.rows);
+            let mut row = current.row;
+            let mut left = block.down.min(MOST);
+            while left > 0 && row < end {
+                let cell = cells.at(current.column - 1, row | 1);
+                let step = cell.block.rows().clamp(2, LONGEST);
+                if cell.references[0] > 0 {
+                    left -= 1;
+                    others.push(Other::of(cell, false, (row, step)));
+                }
+                row += step;
+            }
+        }
+    }
+}
+
+impl Other {
+    fn of(cell: &Cell, above: bool, (at, count): (usize, usize)) -> Self {
+        Self {
+            reference: cell.references[0],
+            vector: cell.vectors[0],
+            filters: cell.filters,
+            above,
+            at,
+            count,
+        }
+    }
+}
+
+impl Painter<'_> {
+    /// Predicts a block from other frames, with `others` that share its chroma or are around it.
+    pub(in super::super) fn predict_inter(
+        &mut self,
+        current: &Current,
+        others: &[Other],
+        shares: bool,
+    ) {
+        let mut room = take(&mut self.room);
+        let planes = if current.chroma { 3 } else { 1 };
+        for plane in 0..planes {
+            if plane > 0 && shares {
+                self.predict_shared(&mut room, current, plane, others);
+            } else {
+                self.predict_plane(&mut room, current, plane, others);
+            }
+        }
+        self.room = room;
+    }
+
+    /// Predicts chroma that several small blocks share, each part as its own block.
+    fn predict_shared(
+        &mut self,
+        room: &mut Room,
+        current: &Current,
+        plane: usize,
+        others: &[Other],
+    ) {
+        let block = current.block;
+        let shifts = self.settings.shifts(plane);
         let (width, height) = (
             (4 * block.columns()) >> shifts.0,
             (4 * block.rows()) >> shifts.1,
         );
+        let (x, y) = (
+            4 * (current.column >> shifts.0),
+            4 * (current.row >> shifts.1),
+        );
+        // two in a row, or one when only its height is shared
+        let across = if block.across < shifts.0 { 2 } else { 1 };
         let rounding = self.rounding(false);
-        for (down, row) in places(row, current.row).enumerate() {
-            for (across, from) in places(column, current.column).enumerate() {
-                let part = Part {
-                    plane,
-                    x: 4 * (column >> shifts.0) + across * width,
-                    y: 4 * (current.row >> shifts.1) + down * height,
-                    width,
-                    height,
-                };
-                let origin = Origin::of(self.frame.cells.at(from, row));
-                let [out, _] = &mut room.predictions;
-                self.fetch(&mut room.middle, part, &origin, rounding, out);
-                self.put(part, out);
-            }
+        for (at, other) in others.iter().enumerate() {
+            let part = Part {
+                plane,
+                x: x + at % across * width,
+                y: y + at / across * height,
+                width,
+                height,
+            };
+            let [out, _] = &mut room.predictions;
+            self.fetch(&mut room.middle, part, &Origin::of(other), rounding, out);
+            self.put(part, out);
         }
-        true
     }
 
     fn rounding(&self, two: bool) -> Rounding {
         Rounding::new(two, self.settings.sequence.depth)
     }
 
-    fn predict_plane(&mut self, room: &mut Room, current: &Current, plane: usize) {
+    fn predict_plane(
+        &mut self,
+        room: &mut Room,
+        current: &Current,
+        plane: usize,
+        others: &[Other],
+    ) {
         let shifts = self.settings.shifts(plane);
         let size = current.block.on_plane(shifts);
         let part = Part {
@@ -166,7 +264,7 @@ impl Tile<'_> {
             self.put(part, &room.predictions[0]);
         }
         if inter.shape == Shape::Overlapped {
-            self.overlap(room, current, part);
+            self.overlap(room, current, part, others);
         }
     }
 
@@ -230,7 +328,7 @@ impl Tile<'_> {
     /// Puts whole samples in their place.
     fn put(&mut self, part: Part, from: &[u16]) {
         let most = Short::all(self.settings.most() as i16);
-        let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
+        let rows = self.planes[part.plane].below_mut(part.x, part.y);
         for (row, from) in rows.zip(lines(from)).take(part.height) {
             for (out, from) in row[..part.width].chunks_mut(LANE).zip(from.chunks(LANE)) {
                 store_some(load(from, 0).within(Short::zero(), most), out);
@@ -264,7 +362,7 @@ impl Tile<'_> {
             [8; 2]
         };
         let most = Short::all(settings.most() as i16);
-        let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
+        let rows = self.planes[part.plane].below_mut(part.x, part.y);
         let from = lines(first).zip(lines(second));
         let by = [by_first, by_second].map(Short::all);
         let bias = i32::from(rounding.bias) << 4;
@@ -282,7 +380,7 @@ impl Tile<'_> {
         let [first, second] = &room.predictions;
         let most = Short::all(self.settings.most() as i16);
         let shifts = self.settings.shifts(part.plane);
-        let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
+        let rows = self.planes[part.plane].below_mut(part.x, part.y);
         let from = lines(first).zip(lines(second));
         let bias = i32::from(rounding.bias) << 6;
         for (y, (row, (first, second))) in rows.zip(from).take(part.height).enumerate() {
@@ -320,7 +418,7 @@ impl Tile<'_> {
             height: 4 * rows,
             depth: settings.sequence.depth,
         };
-        let plane = &mut self.frame.planes[part.plane];
+        let plane = &mut self.planes[part.plane];
         let mut predictor = Predictor::new(plane, &area, mode.angle());
         if let Some(angle) = mode.angle() {
             let filter = None;
@@ -353,69 +451,44 @@ impl Tile<'_> {
     }
 
     /// Mixes what the blocks above and at the left would predict into the samples near them.
-    fn overlap(&mut self, room: &mut Room, current: &Current, part: Part) {
+    fn overlap(&mut self, room: &mut Room, current: &Current, part: Part, others: &[Other]) {
         /// Most samples of luma that are changed.
         const FARTHEST: usize = 32;
-        /// Most units of 4 samples one of the others is used for.
-        const LONGEST: usize = 16;
-        /// Most of the others.
-        const MOST: u8 = 4;
-        let (block, plane) = (current.block, part.plane);
-        let shifts = self.settings.shifts(plane);
-        let on_plane: Block = block.on_plane(shifts);
-        if current.above[0] && on_plane.is_large() {
-            let end = (current.column + block.columns()).min(self.settings.columns);
-            let mut column = current.column;
-            let mut left = block.across.min(MOST);
-            while left > 0 && column < end {
-                let cell = *self.frame.cells.at(column | 1, current.row - 1);
-                let step = cell.block.columns().clamp(2, LONGEST);
-                if cell.references[0] > 0 {
-                    left -= 1;
-                    let part = Part {
-                        x: (4 * column) >> shifts.0,
-                        width: part.width.min((4 * step) >> shifts.0),
-                        height: (part.height / 2).min(FARTHEST >> shifts.1),
-                        ..part
-                    };
-                    self.mix(room, part, &cell, true);
+        let shifts = self.settings.shifts(part.plane);
+        let on_plane: Block = current.block.on_plane(shifts);
+        for other in others {
+            let part = if !other.above {
+                Part {
+                    y: (4 * other.at) >> shifts.1,
+                    width: (part.width / 2).min(FARTHEST >> shifts.0),
+                    height: part.height.min((4 * other.count) >> shifts.1),
+                    ..part
                 }
-                column += step;
-            }
-        }
-        if current.left[0] {
-            let end = (current.row + block.rows()).min(self.settings.rows);
-            let mut row = current.row;
-            let mut left = block.down.min(MOST);
-            while left > 0 && row < end {
-                let cell = *self.frame.cells.at(current.column - 1, row | 1);
-                let step = cell.block.rows().clamp(2, LONGEST);
-                if cell.references[0] > 0 {
-                    left -= 1;
-                    let part = Part {
-                        y: (4 * row) >> shifts.1,
-                        width: (part.width / 2).min(FARTHEST >> shifts.0),
-                        height: part.height.min((4 * step) >> shifts.1),
-                        ..part
-                    };
-                    self.mix(room, part, &cell, false);
+            } else if on_plane.is_large() {
+                Part {
+                    x: (4 * other.at) >> shifts.0,
+                    width: part.width.min((4 * other.count) >> shifts.0),
+                    height: (part.height / 2).min(FARTHEST >> shifts.1),
+                    ..part
                 }
-                row += step;
-            }
+            } else {
+                continue;
+            };
+            self.mix(room, part, other);
         }
     }
 
     /// Mixes the prediction of a block above, or at the left, into a part.
-    fn mix(&mut self, room: &mut Room, part: Part, cell: &Cell, above: bool) {
+    fn mix(&mut self, room: &mut Room, part: Part, other: &Other) {
         let [out, _] = &mut room.predictions;
         let rounding = self.rounding(false);
-        self.fetch(&mut room.middle, part, &Origin::of(cell), rounding, out);
+        self.fetch(&mut room.middle, part, &Origin::of(other), rounding, out);
         let most = Short::all(self.settings.most() as i16);
-        let weights = keeps(if above { part.height } else { part.width });
-        let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
+        let weights = keeps(if other.above { part.height } else { part.width });
+        let rows = self.planes[part.plane].below_mut(part.x, part.y);
         for (y, (row, from)) in rows.zip(lines(out)).take(part.height).enumerate() {
             for (at, out) in row[..part.width].chunks_mut(LANE).enumerate() {
-                let weights = if above {
+                let weights = if other.above {
                     Short::all(weights[y] as i16)
                 } else {
                     load_some(&weights[at * LANE..])

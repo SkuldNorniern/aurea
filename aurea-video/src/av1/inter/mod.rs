@@ -65,6 +65,11 @@ impl Inter {
     pub(super) fn has_two(&self) -> bool {
         self.references[1] > 0
     }
+
+    /// Whether samples around the block are used too.
+    pub(super) fn is_blended_with_intra(&self) -> bool {
+        matches!(self.blend, Blend::Intra { .. })
+    }
 }
 
 /// How the samples of a block move.
@@ -228,7 +233,7 @@ impl Tile<'_> {
     /// Reads how far a block copied from its own frame moved.
     pub(super) fn read_own_vector(&mut self, current: &Current) -> Vector {
         let stack = self.likely_vectors(current);
-        let size = self.superblock().rows();
+        let size = self.settings.superblock().rows();
         let mut near = [0, 1].into_iter().map(|at| stack.pair(at)[0]);
         let likely = near.find(|&vector| vector != Vector::default());
         let likely = likely.unwrap_or_else(|| {
