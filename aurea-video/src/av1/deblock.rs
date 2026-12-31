@@ -41,6 +41,7 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Erro
             plane: at,
             shifts: settings.shifts(at),
             limits: array::from_fn(|level| limits(level as u8, sharpness, depth)),
+            levels: [Way::Across, Way::Down].map(|way| levels_of(settings, at, way)),
         };
         // whole transforms in each part
         let part = edges.units().1.div_ceil(threads).next_multiple_of(16);
@@ -76,7 +77,12 @@ struct Edges<'a> {
     shifts: (u8, u8),
     /// Of each level.
     limits: [[u16; 3]; 64],
+    /// Of each way, for blocks without a change of their own.
+    levels: [Levels; 2],
 }
+
+/// For each segment and reference, and when a block moves as the whole frame.
+type Levels = [[[u8; 2]; 8]; 8];
 
 /// An edge 4 samples long.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -260,29 +266,65 @@ impl Edges<'_> {
     }
 
     /// How strongly the edges of a unit are filtered.
-    fn level(&self, (column, row): (usize, usize), way: Way) -> u8 {
-        let cell = self.cell((column, row));
-        let header = &self.settings.header;
-        let filter = &header.filter;
-        let at = match (self.plane, way) {
-            (0, Way::Across) => 0,
-            (0, Way::Down) => 1,
-            (plane, _) => plane + 1,
-        };
-        let own = if header.deltas.filter_multi { at } else { 0 };
-        let clip = |level: i16| level.clamp(0, 63);
-        let level = clip(i16::from(filter.levels[at]) + i16::from(cell.filter[own]));
-        let level = clip(level + header.segments.all[usize::from(cell.segment)].filter[at]);
-        let mut delta = 0;
-        if filter.uses_deltas {
-            let reference = cell.references[0];
-            delta = i16::from(filter.deltas.references[usize::from(reference.unsigned_abs())]);
-            if reference > 0 {
-                delta += i16::from(filter.deltas.modes[usize::from(!cell.global)]);
-            }
+    fn level(&self, place: (usize, usize), way: Way) -> u8 {
+        let cell = self.cell(place);
+        let reference = cell.references[0].max(0).unsigned_abs();
+        if cell.filter == [0; 4] {
+            let levels = &self.levels[usize::from(way == Way::Down)];
+            let of_segment = &levels[usize::from(cell.segment & 7)];
+            return of_segment[usize::from(reference & 7)][usize::from(cell.global)];
         }
-        clip(level + (delta << (level >> 5))) as u8
+        let own = if self.settings.header.deltas.filter_multi {
+            level_at(self.plane, way)
+        } else {
+            0
+        };
+        let of = (cell.segment, reference, cell.global);
+        level(self.settings, (self.plane, way), of, cell.filter[own])
     }
+}
+
+/// Which level of the header is for a plane.
+fn level_at(plane: usize, way: Way) -> usize {
+    match (plane, way) {
+        (0, Way::Across) => 0,
+        (0, Way::Down) => 1,
+        (plane, _) => plane + 1,
+    }
+}
+
+fn levels_of(settings: &Settings, plane: usize, way: Way) -> Levels {
+    array::from_fn(|segment| {
+        array::from_fn(|reference| {
+            [false, true].map(|global| {
+                let of = (segment as u8, reference as u8, global);
+                level(settings, (plane, way), of, 0)
+            })
+        })
+    })
+}
+
+/// The level for a block of a segment and reference, 0 for none, with a change of its `own`.
+fn level(
+    settings: &Settings,
+    (plane, way): (usize, Way),
+    (segment, reference, global): (u8, u8, bool),
+    own: i8,
+) -> u8 {
+    let header = &settings.header;
+    let filter = &header.filter;
+    let at = level_at(plane, way);
+    let clip = |level: i16| level.clamp(0, 63);
+    let level = clip(i16::from(filter.levels[at]) + i16::from(own));
+    let level = clip(level + header.segments.all[usize::from(segment)].filter[at]);
+    let mut delta = 0;
+    if filter.uses_deltas {
+        delta = i16::from(filter.deltas.references[usize::from(reference)]);
+        if reference > 0 {
+            delta += i16::from(filter.deltas.modes[usize::from(!global)]);
+        }
+    }
+    clip(level + (delta << (level >> 5))) as u8
 }
 
 /// Up to 8 lines of samples that cross an edge.

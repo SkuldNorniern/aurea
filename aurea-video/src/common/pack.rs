@@ -47,8 +47,18 @@ impl Packer {
         let stride = width * self.bytes();
         let mut plane = filled(stride * height, 0)?;
         for (out, row) in plane.chunks_exact_mut(stride).zip(rows) {
-            for (out, &sample) in out.chunks_exact_mut(self.bytes()).zip(row) {
-                self.put(out, sample.into());
+            if self.deep {
+                for (out, &sample) in out.as_chunks_mut::<2>().0.iter_mut().zip(row) {
+                    self.put(out, sample.into());
+                }
+            } else if self.shift == 0 {
+                for (out, &sample) in out.iter_mut().zip(row) {
+                    *out = sample.into().min(255) as u8;
+                }
+            } else {
+                for (out, &sample) in out.as_chunks_mut::<1>().0.iter_mut().zip(row) {
+                    self.put(out, sample.into());
+                }
             }
         }
         Ok(plane)
@@ -75,6 +85,9 @@ pub(crate) fn halved<'a, S: Copy + Into<u32> + 'a>(
     (across, down): (u8, u8),
     packer: &Packer,
 ) -> Result<Vec<u8>, Error> {
+    if (across, down) == (0, 0) {
+        return packer.plane((0..size.1).map(row), size);
+    }
     let stride = size.0 * packer.bytes();
     let mut out = filled(stride * size.1, 0)?;
     for (y, out) in out.chunks_exact_mut(stride).enumerate() {
