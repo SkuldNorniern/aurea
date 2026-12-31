@@ -1,6 +1,6 @@
 # aurea-video
 
-Decodes VP8, VP9, AV1 and H.264 in software, and with the feature `zengpu` on the GPU. `Decoder` picks who does it: the GPU it is given where that decodes the stream, software otherwise.
+Decodes VP8, VP9, AV1, H.264 and H.265 in software, and with the feature `zengpu` VP9, AV1 and H.264 on the GPU. `Decoder` picks who does it: the GPU it is given where that decodes the stream, software otherwise.
 
 ```rust
 use aurea_media::{Track, webm::Reader};

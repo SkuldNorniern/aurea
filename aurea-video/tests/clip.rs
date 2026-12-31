@@ -3,7 +3,7 @@
 use aurea_media::webm::Reader;
 use aurea_media::{Codec, Track, mp4};
 use aurea_video::vp8::{Decoder, is_key};
-use aurea_video::{Error, Frame, h264, vp9};
+use aurea_video::{Decoder as Any, Error, Frame, Picture, vp9};
 use std::error::Error as StdError;
 use std::time::Duration;
 
@@ -16,8 +16,11 @@ const VP9_FRAMES: usize = 30;
 const VP9_LUMA: u64 = 0xA9F6_8E1E_23A7_6EF3;
 const H264: &[u8] = include_bytes!("clip.mp4");
 const H264_FRAMES: usize = 24;
-/// The same as FFmpeg decodes the clip.
+/// The same in the order they show, as FFmpeg decodes the clip.
 const H264_LUMA: u64 = 0x871E_6E06_22C0_8891;
+const H265: &[u8] = include_bytes!("h265.mp4");
+const H265_FRAMES: usize = 30;
+const H265_LUMA: u64 = 0x6D22_D5FB_0581_83F6;
 /// The FNV-1a of nothing.
 const SUM: u64 = 0xCBF2_9CE4_8422_2325;
 
@@ -53,36 +56,56 @@ fn shown(
     Ok((count, sum))
 }
 
-/// The units of each picture of the MP4 file, behind the parameter sets.
-fn pictures() -> Result<Vec<Vec<Vec<u8>>>, Box<dyn StdError>> {
-    let mut reader = mp4::Reader::new(H264, Track::Video)?;
-    let Codec::H264(config) = reader.codec().clone() else {
+/// When a picture shows, and its units.
+type Units = (Duration, Vec<Vec<u8>>);
+
+/// A decoder for the video of an MP4 file, and its pictures.
+fn pictures(file: &'static [u8]) -> Result<(Any, Vec<Units>), Box<dyn StdError>> {
+    let mut reader = mp4::Reader::new(file, Track::Video)?;
+    let codec = reader.codec().clone();
+    let (Codec::H264(config) | Codec::H265(config)) = &codec else {
         return Err("another codec".into());
     };
-    let mut all = vec![config.sets().to_vec()];
+    let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
+    let decoder = if matches!(codec, Codec::H264(_)) {
+        Any::h264(1 << 16, &sets)
+    } else {
+        Any::h265(1 << 16, &sets)
+    };
+    let mut all = Vec::new();
     let mut packet = Vec::new();
-    while reader.next_packet(&mut packet)?.is_some() {
-        all.push(config.units(&packet).map(<[u8]>::to_vec).collect());
+    while let Some(time) = reader.next_packet(&mut packet)? {
+        let units = config.units(&packet).map(<[u8]>::to_vec);
+        all.push((time, units.collect()));
     }
-    Ok(all)
+    Ok((decoder, all))
 }
 
-fn decode(decoder: &mut h264::Decoder, units: &[Vec<u8>]) -> Result<Option<Frame>, Error> {
+fn decode(decoder: &mut Any, units: &[Vec<u8>]) -> Result<Option<Frame>, Error> {
     let units: Vec<&[u8]> = units.iter().map(Vec::as_slice).collect();
-    decoder.decode(&units)
+    Ok(match decoder.decode(&units)? {
+        Some(Picture::Frame(frame)) => Some(frame),
+        _ => None,
+    })
 }
 
 #[test]
-fn every_h264_frame_matches_ffmpeg() -> Result<(), Box<dyn StdError>> {
-    let mut decoder = h264::Decoder::new(1 << 20);
-    let (mut count, mut sum) = (0, SUM);
-    for units in pictures()? {
-        if let Some(frame) = decode(&mut decoder, &units)? {
-            sum = summed(sum, &frame);
-            count += 1;
+fn every_frame_matches_ffmpeg() -> Result<(), Box<dyn StdError>> {
+    for (file, expected) in [
+        (H264, (H264_FRAMES, H264_LUMA)),
+        (H265, (H265_FRAMES, H265_LUMA)),
+    ] {
+        let (mut decoder, pictures) = pictures(file)?;
+        let mut frames = Vec::new();
+        for (time, units) in pictures {
+            frames.extend(decode(&mut decoder, &units)?.map(|frame| (time, frame)));
         }
+        frames.sort_by_key(|(time, _)| *time);
+        let sum = frames
+            .iter()
+            .fold(SUM, |sum, (_, frame)| summed(sum, frame));
+        assert_eq!((frames.len(), sum), expected);
     }
-    assert_eq!((count, sum), (H264_FRAMES, H264_LUMA));
     Ok(())
 }
 
@@ -172,19 +195,21 @@ fn numbers() -> impl FnMut(usize) -> usize {
 }
 
 #[test]
-fn damaged_h264_never_panics() -> Result<(), Box<dyn StdError>> {
+fn damaged_units_never_panic() -> Result<(), Box<dyn StdError>> {
     let mut below = numbers();
-    let pictures = pictures()?;
-    for _ in 0..200 {
-        let mut decoder = h264::Decoder::new(1 << 16);
-        for units in &pictures[..6] {
-            let mut units = units.clone();
-            if below(3) == 0 {
-                let unit = below(units.len());
-                let reach = units[unit].len().min(1 << below(12));
-                units[unit][below(reach)] = below(256).to_le_bytes()[0];
+    for file in [H264, H265] {
+        let (_, all) = pictures(file)?;
+        for _ in 0..200 {
+            let (mut decoder, _) = pictures(file)?;
+            for (_, units) in &all[..6] {
+                let mut units = units.clone();
+                if below(3) == 0 {
+                    let unit = below(units.len());
+                    let reach = units[unit].len().min(1 << below(12));
+                    units[unit][below(reach)] = below(256).to_le_bytes()[0];
+                }
+                let _ = decode(&mut decoder, &units);
             }
-            let _ = decode(&mut decoder, &units);
         }
     }
     Ok(())

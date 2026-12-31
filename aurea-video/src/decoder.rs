@@ -11,7 +11,7 @@ use zengpu::hal::VideoCodec;
 
 #[cfg(feature = "zengpu")]
 use crate::gpu;
-use crate::{Error, Frame, YuvTransfer, av1, h264, vp8, vp9};
+use crate::{Error, Frame, YuvTransfer, av1, h264, h265, vp8, vp9};
 
 /// A decoded picture, where it was decoded.
 #[derive(Clone, Debug)]
@@ -30,6 +30,7 @@ enum Format {
     Vp9,
     Av1 { header: Vec<u8> },
     H264 { sets: Vec<Vec<u8>> },
+    H265 { sets: Vec<Vec<u8>> },
 }
 
 enum Software {
@@ -37,6 +38,7 @@ enum Software {
     Vp9(vp9::Decoder),
     Av1(av1::Decoder),
     H264(Box<h264::Decoder>),
+    H265(Box<h265::Decoder>),
 }
 
 /// Who decodes the stream.
@@ -101,6 +103,12 @@ impl Decoder {
         Self::new(Format::H264 { sets }, max_pixels)
     }
 
+    /// For H.265 with the parameter sets `sets`, as for [`h264`](Self::h264).
+    pub fn h265(max_pixels: u64, sets: &[&[u8]]) -> Self {
+        let sets = sets.iter().map(|set| set.to_vec()).collect();
+        Self::new(Format::H265 { sets }, max_pixels)
+    }
+
     const fn new(format: Format, max_pixels: u64) -> Self {
         Self {
             format,
@@ -128,7 +136,7 @@ impl Decoder {
         self
     }
 
-    /// Decodes a packet: the NAL units of one picture for H.264, or one packet of the others.
+    /// Decodes a packet: the NAL units of one picture for H.264 and H.265, or one packet of the others.
     ///
     /// After [`Error::Damaged`] decoding recovers at the next key frame. After
     /// [`Error::DeviceLost`] it goes on with [`renew`](Self::renew).
@@ -157,6 +165,10 @@ impl Decoder {
             #[cfg(feature = "zengpu")]
             Way::Gpu(decoder) => decoder.reset(),
             Way::Software(Software::H264(decoder)) => {
+                decoder.reset();
+                Ok(())
+            }
+            Way::Software(Software::H265(decoder)) => {
                 decoder.reset();
                 Ok(())
             }
@@ -220,7 +232,7 @@ impl Decoder {
         }
         let mut parts: Vec<&[u8]> = Vec::new();
         let codec = match &self.format {
-            Format::Vp8 => return Err(Error::Unsupported),
+            Format::Vp8 | Format::H265 { .. } => return Err(Error::Unsupported),
             Format::Vp9 => VideoCodec::Vp9,
             Format::Av1 { header } => {
                 parts.push(header);
@@ -252,6 +264,12 @@ impl Decoder {
                 decoder.decode(&sets)?;
                 Software::H264(Box::new(decoder))
             }
+            Format::H265 { sets } => {
+                let sets: Vec<&[u8]> = sets.iter().map(Vec::as_slice).collect();
+                let mut decoder = h265::Decoder::new(self.max_pixels);
+                decoder.decode(&sets)?;
+                Software::H265(Box::new(decoder))
+            }
         })
     }
 
@@ -261,7 +279,11 @@ impl Decoder {
         match (&self.format, self.transfer) {
             (Format::Av1 { .. }, _) | (_, None) => frame,
             // what the stream tells comes first
-            (Format::H264 { .. }, _) if colors.transfer != YuvTransfer::Sdr => frame,
+            (Format::H264 { .. } | Format::H265 { .. }, _)
+                if colors.transfer != YuvTransfer::Sdr =>
+            {
+                frame
+            }
             (_, Some(transfer)) => frame.with_colors(colors.transfer(transfer)),
         }
     }
@@ -279,19 +301,18 @@ impl Debug for Decoder {
 impl Software {
     /// The last picture that is shown.
     fn decode(&mut self, units: &[&[u8]]) -> Result<Option<Frame>, Error> {
-        if let Self::H264(decoder) = self {
-            return decoder.decode(units);
-        }
         let mut shown = None;
         for unit in units {
             let frame = match self {
+                // they take all units of a picture at once
+                Self::H264(decoder) => return decoder.decode(units),
+                Self::H265(decoder) => return decoder.decode(units),
                 Self::Vp8(decoder) => decoder.decode(unit)?,
                 Self::Vp9(decoder) => decoder.decode(unit)?,
                 Self::Av1(decoder) => {
                     let still = decoder.decode(unit)?;
                     still.map(|still| still.to_frame()).transpose()?
                 }
-                Self::H264(_) => None,
             };
             shown = frame.or(shown);
         }
