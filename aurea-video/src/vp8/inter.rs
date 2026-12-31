@@ -4,6 +4,9 @@
 
 use super::modes::{MbInfo, Motion, Mv};
 use super::tables::SIXTAP;
+use crate::common::block::{self, Look};
+use crate::common::sample::{How, Sample};
+use crate::common::weigh::Lines;
 use crate::frame::Planes;
 
 /// How samples between samples are made, from the frame tag's version.
@@ -57,14 +60,28 @@ pub(super) fn macroblock(
         x: i32::from(mv.x) * 2,
         y: i32::from(mv.y) * 2,
     };
+    let mut edge = [0; REACH * REACH];
     let split = info.motion == Motion::Split;
     if split {
-        for (block, mv) in info.mvs.into_iter().enumerate() {
-            let at = (x + block % 4 * 4, y + block / 4 * 4);
-            y_source.block::<4>(&mut planes.y, at, luma(mv));
+        for first in [0, 2, 8, 10] {
+            let four = [0, 1, 4, 5].map(|block| first + block);
+            let place = |block: usize| (x + block % 4 * 4, y + block / 4 * 4);
+            let mv = info.mvs[first];
+            if four.iter().all(|&block| info.mvs[block] == mv) {
+                y_source.block::<8>(&mut planes.y, place(first), luma(mv), &mut edge);
+                continue;
+            }
+            for block in four {
+                y_source.block::<4>(
+                    &mut planes.y,
+                    place(block),
+                    luma(info.mvs[block]),
+                    &mut edge,
+                );
+            }
         }
     } else {
-        y_source.block::<16>(&mut planes.y, (x, y), luma(info.mvs[0]));
+        y_source.block::<16>(&mut planes.y, (x, y), luma(info.mvs[0]), &mut edge);
     }
     let (x, y) = (col * 8, row * 8);
     let pairs = [(&from.u, &mut planes.u), (&from.v, &mut planes.v)];
@@ -74,7 +91,7 @@ pub(super) fn macroblock(
             for quarter in 0..4 {
                 let (right, down) = (quarter % 2, quarter / 2);
                 let mv = chroma(&info.mvs, right, down, filters);
-                source.block::<4>(out, (x + right * 4, y + down * 4), mv);
+                source.block::<4>(out, (x + right * 4, y + down * 4), mv, &mut edge);
             }
         } else {
             // a quarter of a luma sample is an eighth of a chroma one
@@ -82,7 +99,7 @@ pub(super) fn macroblock(
                 x: i32::from(info.mvs[0].x),
                 y: i32::from(info.mvs[0].y),
             };
-            source.block::<8>(out, (x, y), filters.chroma(mv));
+            source.block::<8>(out, (x, y), filters.chroma(mv), &mut edge);
         }
     }
 }
@@ -111,101 +128,106 @@ fn chroma(mvs: &[Mv; 16], right: usize, down: usize, filters: Filters) -> Eighth
     })
 }
 
-/// The most rows and columns a block of 16 reads: two before it and three after.
-const REACH: usize = 21;
+/// The samples before and after one that its sum reads, and the rows and columns a block of 16 does.
+const BEFORE: usize = 3;
+const AFTER: usize = 4;
+const REACH: usize = 16 + BEFORE + AFTER;
+
+/// Room for the samples around a block when some are outside the picture.
+type Edge = [u8; REACH * REACH];
 
 impl Source<'_> {
     /// Predicts the `N` by `N` block at `(x, y)` of `out`, a plane of the same size.
-    fn block<const N: usize>(self, out: &mut [u8], (x, y): (usize, usize), mv: Eighths) {
-        let out = &mut out[y * self.stride + x..];
-        let left = x.cast_signed() + (mv.x >> 3) as isize - 2;
-        let top = y.cast_signed() + (mv.y >> 3) as isize - 2;
-        let across = (mv.x & 7) as usize;
-        let down = (mv.y & 7) as usize;
-        let rows = self.data.len() / self.stride;
-        let inside = |start: isize, len: usize| {
-            usize::try_from(start)
-                .ok()
-                .filter(|start| start + N + 5 <= len)
-        };
-        if let (Some(left), Some(top)) = (inside(left, self.stride), inside(top, rows)) {
-            let from = &self.data[top * self.stride + left..];
-            self.filter::<N>(out, from, self.stride, (across, down));
-            return;
-        }
-        let mut near = [[0; REACH]; REACH];
-        for (r, line) in near.iter_mut().take(N + 5).enumerate() {
-            let row = (top + r.cast_signed()).clamp(0, rows.cast_signed() - 1);
-            let row = &self.data[row.unsigned_abs() * self.stride..][..self.stride];
-            for (c, sample) in line[..N + 5].iter_mut().enumerate() {
-                let column = (left + c.cast_signed()).clamp(0, self.stride.cast_signed() - 1);
-                *sample = row[column.unsigned_abs()];
-            }
-        }
-        self.filter::<N>(out, near.as_flattened(), REACH, (across, down));
-    }
-
-    /// Filters the block two rows down and two columns right in `from` into `out`.
-    fn filter<const N: usize>(
+    fn block<const N: usize>(
         self,
         out: &mut [u8],
-        from: &[u8],
-        stride: usize,
+        (x, y): (usize, usize),
+        mv: Eighths,
+        edge: &mut Edge,
+    ) {
+        let look = Look {
+            x: x as i32 + (mv.x >> 3),
+            y: y as i32 + (mv.y >> 3),
+            across: (mv.x & 7) as usize,
+            down: (mv.y & 7) as usize,
+            width: N,
+            height: N,
+        };
+        let from = block::Source {
+            samples: self.data,
+            stride: self.stride,
+            size: (self.stride, self.data.len() / self.stride),
+            depth: 8,
+        };
+        let (from, stride) = from.around(look, (BEFORE, AFTER), (edge, REACH));
+        let rows = out[y * self.stride + x..]
+            .chunks_mut(self.stride)
+            .take(N)
+            .map(|row| &mut row[..N]);
+        self.filter::<N>(rows, (from, stride), (look.across, look.down));
+    }
+
+    /// Filters the block whose first sample is `BEFORE` rows down and columns right in `from` into
+    /// the rows of `out`.
+    fn filter<'a, const N: usize>(
+        self,
+        out: impl Iterator<Item = &'a mut [u8]>,
+        (from, stride): (&[u8], usize),
         (across, down): (usize, usize),
     ) {
-        let lines = out.chunks_mut(self.stride).take(N);
-        if across == 0 && down == 0 {
-            for (line, from) in lines.zip(from[2 * stride..].chunks(stride)) {
-                line[..N].copy_from_slice(&from[2..2 + N]);
-            }
-            return;
-        }
-        let taps = |eighths: usize| {
-            if self.bilinear {
-                let far = eighths as i16 * 16;
-                [0, 0, 128 - far, far, 0, 0]
-            } else {
-                SIXTAP[eighths]
-            }
+        let first = BEFORE * stride;
+        let lines = |samples, stride, step| Lines {
+            samples,
+            stride,
+            step,
         };
-        // across first, over the rows the filter down needs too
-        let mut middle = [[0; N]; REACH];
-        let rows = &mut middle[..N + 5];
-        for (line, from) in rows.iter_mut().zip(from.chunks(stride)) {
-            if across == 0 {
-                line.copy_from_slice(&from[2..2 + N]);
-            } else {
-                filter_across(line, &from[..N + 5], taps(across));
+        match (across, down) {
+            (0, 0) => {
+                for (out, from) in out.zip(from[first + BEFORE..].chunks(stride)) {
+                    if let (Some(out), Some(from)) =
+                        (out.first_chunk_mut::<N>(), from.first_chunk())
+                    {
+                        *out = *from;
+                    }
+                }
+            }
+            (_, 0) => u8::between(
+                lines(&from[first..], stride, 1),
+                self.taps(across),
+                HOW,
+                out,
+            ),
+            (0, _) => {
+                let lines = lines(&from[BEFORE..], stride, stride);
+                u8::between(lines, self.taps(down), HOW, out);
+            }
+            _ => {
+                // the first row and the last have no part in what is summed down
+                let mut middle = [[0; N]; REACH];
+                let rows = middle[1..N + 6].iter_mut();
+                let lines_across = lines(&from[stride..], stride, 1);
+                let rows = rows.map(|row| row.as_mut_slice());
+                u8::between(lines_across, self.taps(across), HOW, rows);
+                let lines = lines(middle.as_flattened(), N, N);
+                u8::between(lines, self.taps(down), HOW, out);
             }
         }
-        for (line, rows) in lines.zip(middle.windows(6)) {
-            if down == 0 {
-                line[..N].copy_from_slice(&rows[2]);
-            } else {
-                filter_down(&mut line[..N], rows, taps(down));
-            }
+    }
+
+    /// The factors in 128ths, those of six samples in the middle.
+    fn taps(self, eighths: usize) -> [i16; 8] {
+        if self.bilinear {
+            let far = eighths as i16 * 16;
+            [0, 0, 0, 128 - far, far, 0, 0, 0]
+        } else {
+            let [a, b, c, d, e, f] = SIXTAP[eighths];
+            [0, a, b, c, d, e, f, 0]
         }
     }
 }
 
-#[inline]
-fn filter_across<const N: usize>(out: &mut [u8; N], from: &[u8], taps: [i16; 6]) {
-    let taps = taps.map(i32::from);
-    for (sample, near) in out.iter_mut().zip(from.windows(6)) {
-        let sum: i32 = near.iter().zip(taps).map(|(s, t)| i32::from(*s) * t).sum();
-        *sample = ((sum + 64) >> 7).clamp(0, 255) as u8;
-    }
-}
-
-#[inline]
-fn filter_down<const N: usize>(out: &mut [u8], rows: &[[u8; N]], taps: [i16; 6]) {
-    let mut sums = [64; N];
-    for (row, tap) in rows.iter().zip(taps) {
-        for (sum, sample) in sums.iter_mut().zip(row) {
-            *sum += i32::from(*sample) * i32::from(tap);
-        }
-    }
-    for (sample, sum) in out.iter_mut().zip(sums) {
-        *sample = (sum >> 7).clamp(0, 255) as u8;
-    }
-}
+/// How sums are stored.
+const HOW: How = How {
+    mean: false,
+    depth: 8,
+};
