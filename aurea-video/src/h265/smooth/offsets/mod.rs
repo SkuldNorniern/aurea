@@ -1,5 +1,9 @@
 //! Changes samples by what they are or by their neighbors (8.7.3 of the specification).
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[allow(unsafe_code)]
+mod x86;
+
 use alloc::vec;
 use alloc::vec::Vec;
 use core::array;
@@ -7,6 +11,8 @@ use core::array;
 use super::super::map::{Change, Offsets};
 use super::super::paint::{Rows, put};
 use super::super::wave::Read;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+use crate::common::avx2;
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::sample::Sample;
 use crate::frame::Planes;
@@ -152,6 +158,19 @@ fn bands<S: Sample>(out: &mut [S], (start, values): (u8, [i16; 4]), depth: u8) {
 /// Adds to samples that are below or above both neighbors, or one and as the other.
 #[inline]
 fn edges<S: Sample>(out: &mut [S], [before, own, after]: [&[S]; 3], values: [i16; 4], depth: u8) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    if avx2::is_there()
+        && let Some(out) = S::bytes_mut(out)
+        && let (Some(before), Some(own), Some(after)) =
+            (S::bytes(before), S::bytes(own), S::bytes(after))
+    {
+        // SAFETY: AVX2 is there.
+        #[allow(unsafe_code)]
+        unsafe {
+            x86::edges(out, [before, own, after], values);
+        }
+        return;
+    }
     let [low, less, more, high] = values.map(<Short as Samples>::all);
     let most = <Short as Samples>::all(S::most(depth).cast_signed());
     let (none, one) = (<Short as Lane>::zero(), <Short as Samples>::all(1));

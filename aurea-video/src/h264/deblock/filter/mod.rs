@@ -76,7 +76,7 @@ pub(super) fn filter<S: Sample>(
         _ => 0,
     });
     if strengths[0] < MOST
-        && let Some(samples) = S::bytes(samples)
+        && let Some(samples) = S::bytes_mut(samples)
     {
         bytes::filter(samples, line, lines, move_by, limits);
         return;

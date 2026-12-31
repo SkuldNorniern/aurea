@@ -110,7 +110,11 @@ pub(crate) trait Sample: Copy + Default + Into<u32> + Send + Sync + 'static {
     fn mean<'a>(both: [&[u16]; 2], depth: u8, out: impl Iterator<Item = &'a mut [Self]>);
 
     /// The samples, if they are bytes.
-    fn bytes(_samples: &mut [Self]) -> Option<&mut [u8]> {
+    fn bytes(_samples: &[Self]) -> Option<&[u8]> {
+        None
+    }
+
+    fn bytes_mut(_samples: &mut [Self]) -> Option<&mut [u8]> {
         None
     }
 
@@ -175,7 +179,12 @@ impl Sample for u8 {
     }
 
     #[inline(always)]
-    fn bytes(samples: &mut [Self]) -> Option<&mut [u8]> {
+    fn bytes(samples: &[Self]) -> Option<&[u8]> {
+        Some(samples)
+    }
+
+    #[inline(always)]
+    fn bytes_mut(samples: &mut [Self]) -> Option<&mut [u8]> {
         Some(samples)
     }
 
