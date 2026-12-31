@@ -6,10 +6,14 @@
     clippy::cast_lossless
 )]
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[allow(unsafe_code)]
+mod avx2;
 pub(crate) mod bits;
 pub(crate) mod block;
 pub(crate) mod bool;
 pub(crate) mod crew;
+pub(crate) mod deep;
 pub(crate) mod edge;
 pub(crate) mod grid;
 pub(crate) mod lane;

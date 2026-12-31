@@ -4,6 +4,9 @@
 #[allow(unsafe_code)]
 mod x86;
 
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+use super::avx2;
+
 /// Where the samples are.
 #[derive(Clone, Copy)]
 pub(crate) struct Lines<'a, S> {
@@ -25,7 +28,7 @@ pub(crate) fn bytes<'a>(
     out: impl Iterator<Item = &'a mut [u8]>,
 ) -> Option<()> {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    if x86::is_there() {
+    if avx2::is_there() {
         // SAFETY: AVX2 is there.
         unsafe { x86::weigh(lines, taps, mean, out) };
         return Some(());

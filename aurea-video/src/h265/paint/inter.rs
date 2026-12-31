@@ -8,6 +8,7 @@ use super::super::slice::Weight;
 use super::{Canvas, Painter, put};
 use crate::Error;
 use crate::common::block::{Look, Source};
+use crate::common::deep::{self, Rows};
 use crate::common::lane::{Lane, Samples, Short, Sums, Total};
 use crate::common::sample::{How, Sample};
 use crate::common::weigh::Lines;
@@ -15,10 +16,6 @@ use crate::common::weigh::Lines;
 /// Samples from one row to the next around a block.
 const STRIDE: usize = 80;
 const MOST: usize = 64;
-/// Lanes in a row of a block.
-const LANES: usize = MOST / 8;
-/// Bits of samples before they are weighed.
-const BITS: u8 = 14;
 
 /// 64ths of the samples around one, by how many quarters it is behind them.
 const LUMA: [[i16; 8]; 4] = [
@@ -44,55 +41,33 @@ pub(super) struct Room<S> {
     edge: Vec<S>,
     /// Rows of a block that is as wide as lanes are.
     wide: Vec<S>,
-    /// The rows of eight columns after the first step.
-    lines: [Short; MOST + 7],
+    /// The rows after the first step.
+    lines: Vec<u16>,
     /// The predictions from both references, with more bits than samples.
-    both: [Vec<Short>; 2],
+    both: [Vec<u16>; 2],
 }
 
 impl<S: Sample> Room<S> {
     pub(super) fn new() -> Self {
-        let lanes = || vec![Short::zero(); LANES * MOST];
+        let values = |rows: usize| vec![0; deep::STRIDE * rows];
         Self {
             edge: vec![S::default(); STRIDE * (MOST + 7)],
             wide: vec![S::default(); MOST * MOST],
-            lines: [Short::zero(); MOST + 7],
-            both: [lanes(), lanes()],
+            lines: values(MOST + 7),
+            both: [values(MOST), values(MOST)],
         }
     }
 }
 
-/// The sum of samples times their factors, without the lowest `shift` bits.
-#[inline(always)]
-fn sum<const N: usize>(lanes: &[Short; N], by: [i16; N], shift: u32) -> Short {
-    let pair = |at: usize| Sums::of([lanes[at], lanes[at + 1]], [by[at], by[at + 1]]);
-    let mut sum = pair(0);
-    for at in (2..N).step_by(2) {
-        sum = sum.plus(pair(at));
-    }
-    sum.right(shift)
-}
-
-/// The same for bytes, whose sums fit.
-#[inline(always)]
-fn sum_bytes<const N: usize>(lanes: &[Short; N], by: [i16; N]) -> Short {
-    let mut sum = lanes[0].times(by[0]);
-    for (lane, by) in lanes.iter().zip(by).skip(1) {
-        sum = sum.plus(lane.times(by));
-    }
-    sum
-}
-
-/// Puts a block in lanes, with [`BITS`] of its own.
+/// Puts a block in `out`, with [`deep::BITS`] of its own.
 #[inline]
-fn deep<S: Sample, const N: usize>(
+fn raise<S: Sample, const N: usize>(
     source: Source<'_, S>,
     look: Look,
     taps: &[[i16; N]],
-    (edge, lines, out): (&mut [S], &mut [Short; MOST + 7], &mut [Short]),
+    (edge, between, values): (&mut [S], &mut [u16], &mut [u16]),
 ) {
     let before = N / 2 - 1;
-    let more = |part: usize| if part == 0 { (0, 0) } else { (before, N / 2) };
     // as much around it in both directions
     let around = if (look.across, look.down) == (0, 0) {
         (0, 0)
@@ -100,60 +75,36 @@ fn deep<S: Sample, const N: usize>(
         (before, N / 2)
     };
     let (samples, stride) = source.around(look, around, (edge, STRIDE));
-    let own = around.0 * stride + around.0;
-    let (across, down) = (taps[look.across], taps[look.down]);
-    let is_byte = size_of::<S>() == 1;
-    let shift = u32::from(source.depth - 8);
-    let filter = |samples: &[S], step: usize, by: [i16; N]| {
-        let mut lanes = [Short::zero(); N];
-        for (at, lane) in lanes.iter_mut().enumerate() {
-            if let Some(samples) = samples[at * step..].first_chunk() {
-                *lane = S::load(samples);
-            }
-        }
-        if is_byte {
-            sum_bytes(&lanes, by)
-        } else {
-            sum(&lanes, by, shift)
-        }
+    let (width, height) = (look.width, look.height);
+    let out = Rows {
+        values,
+        width,
+        height,
     };
-    let rows = more(look.down).0 + look.height + more(look.down).1;
-    for from in 0..look.width.div_ceil(8) {
-        let out = out[from..].iter_mut().step_by(LANES).take(look.height);
-        let first = own + 8 * from;
-        match (look.across, look.down) {
-            (0, 0) => {
-                let up = 1 << (BITS - source.depth);
-                for (row, out) in out.enumerate() {
-                    let samples = samples[first + row * stride..].first_chunk();
-                    *out = samples.map_or(Short::zero(), S::load).times(up);
-                }
-            }
-            (_, 0) => {
-                for (row, out) in out.enumerate() {
-                    *out = filter(&samples[first + row * stride - before..], 1, across);
-                }
-            }
-            (0, _) => {
-                for (row, out) in out.enumerate() {
-                    *out = filter(
-                        &samples[first + row * stride - before * stride..],
-                        stride,
-                        down,
-                    );
-                }
-            }
-            (_, _) => {
-                let first = first - before * stride - before;
-                for (row, line) in lines[..rows].iter_mut().enumerate() {
-                    *line = filter(&samples[first + row * stride..], 1, across);
-                }
-                for (out, lines) in out.zip(lines.windows(N)) {
-                    if let Some(lines) = lines.first_chunk() {
-                        *out = sum(lines, down, 6);
-                    }
-                }
-            }
+    let (across, down) = (taps[look.across], taps[look.down]);
+    let shift = u32::from(source.depth - 8);
+    let lines = |first: usize, step: usize| Lines {
+        samples: &samples[first..],
+        stride,
+        step,
+    };
+    match (look.across, look.down) {
+        (0, 0) => deep::widen(samples, stride, source.depth, out),
+        (_, 0) => S::raise(lines(before * stride, 1), across, shift, out),
+        (0, _) => S::raise(lines(before, stride), down, shift, out),
+        (_, _) => {
+            let rows = Rows {
+                values: &mut *between,
+                width,
+                height: height + N - 1,
+            };
+            S::raise(lines(0, 1), across, shift, rows);
+            let lines = Lines {
+                samples: &*between,
+                stride: deep::STRIDE,
+                step: deep::STRIDE,
+            };
+            deep::raise(lines, down, 6, out);
         }
     }
 }
@@ -296,25 +247,35 @@ impl<S: Sample> Painter<'_, S> {
             let Room {
                 edge, lines, both, ..
             } = &mut self.room;
-            let into = (edge.as_mut_slice(), &mut *lines, both[at].as_mut_slice());
+            let into = (
+                edge.as_mut_slice(),
+                lines.as_mut_slice(),
+                both[at].as_mut_slice(),
+            );
             if plane == 0 {
-                deep(from.0, from.1, &LUMA, into);
+                raise(from.0, from.1, &LUMA, into);
             } else {
-                deep(from.0, from.1, &CHROMA, into);
+                raise(from.0, from.1, &CHROMA, into);
             }
         }
         let depth = first.0.depth;
-        let most = Short::all(S::most(depth).cast_signed());
         let rows = to.0.chunks_mut(to.1).take(look.height);
         let rows = rows.map(|row| &mut row[..look.width]);
         let [one, other] = &self.room.both;
-        let shift = u32::from(BITS - depth);
-        let store = |sum: Short, out: &mut [S]| put(sum.within(Short::zero(), most), out);
-        let lanes = one.chunks(LANES).zip(other.chunks(LANES)).zip(rows);
-        let mix = Mix::of(weights, second.is_some(), shift);
-        for ((one, other), out) in lanes {
-            for ((&one, &other), out) in one.iter().zip(other).zip(out.chunks_mut(8)) {
-                store(mix.sum(one, other), out);
+        let other = if second.is_some() { other } else { one };
+        let Some((of, bits)) = weights else {
+            // that of one with itself is the one
+            S::mean([one, other], depth, rows);
+            return;
+        };
+        let mix = Mix::of(of, second.is_some(), u32::from(deep::BITS - depth) + bits);
+        let most = Short::all(S::most(depth).cast_signed());
+        let lanes = one.chunks(deep::STRIDE).zip(other.chunks(deep::STRIDE));
+        for ((one, other), out) in lanes.zip(rows) {
+            let lanes = one.as_chunks().0.iter().zip(other.as_chunks().0);
+            for ((one, other), out) in lanes.zip(out.chunks_mut(8)) {
+                let sum = mix.sum(Samples::load(one), Samples::load(other));
+                put(sum.within(Short::zero(), most), out);
             }
         }
     }
@@ -354,42 +315,35 @@ fn copy<S: Sample>(from: &[S], out: &mut [S]) {
     out.copy_from_slice(from);
 }
 
-/// How predictions become samples.
+/// How weighed predictions become samples.
 #[derive(Clone, Copy)]
-enum Mix {
-    One(u32),
-    Mean(u32),
-    /// The factors, what is added before and after bits are taken away, and how many.
-    Sum([i16; 2], [i32; 2], u32),
+struct Mix {
+    by: [i16; 2],
+    /// What is added before and after bits are taken away.
+    more: [i32; 2],
+    shift: u32,
 }
 
 impl Mix {
-    fn of(weights: Option<([Weight; 2], u32)>, is_both: bool, shift: u32) -> Self {
-        match weights {
-            None if is_both => Self::Mean(shift + 1),
-            None => Self::One(shift),
-            Some(([one, other], bits)) if is_both => {
-                let shift = shift + bits;
-                let more = (one.more + other.more + 1) << shift;
-                Self::Sum([one.by as i16, other.by as i16], [more, 0], shift + 1)
-            }
-            Some(([one, _], bits)) => {
-                let shift = shift + bits;
-                Self::Sum([one.by as i16, 0], [1 << shift >> 1, one.more], shift)
-            }
+    fn of([one, other]: [Weight; 2], is_both: bool, shift: u32) -> Self {
+        if is_both {
+            return Self {
+                by: [one.by as i16, other.by as i16],
+                more: [(one.more + other.more + 1) << shift, 0],
+                shift: shift + 1,
+            };
+        }
+        Self {
+            by: [one.by as i16, 0],
+            more: [1 << shift >> 1, one.more],
+            shift,
         }
     }
 
     #[inline(always)]
     fn sum(self, one: Short, other: Short) -> Short {
-        const MOST: i32 = i16::MAX as i32;
-        match self {
-            Self::One(shift) => one.round(shift, 0),
-            Self::Mean(shift) => one.sum(other, MOST).round(shift, 0),
-            Self::Sum(by, [before, after], shift) => {
-                let sum = Sums::of([one, other], by).more(before).right(shift);
-                sum.sum(Short::all(after as i16), MOST)
-            }
-        }
+        let sum = Sums::of([one, other], self.by).more(self.more[0]);
+        let sum: Short = sum.right(self.shift);
+        sum.sum(Short::all(self.more[1] as i16), i16::MAX.into())
     }
 }
