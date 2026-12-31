@@ -15,11 +15,19 @@ pub(crate) const STRIDE: usize = 64;
 /// The bits of a value.
 pub(crate) const BITS: u8 = 14;
 
-/// Rows of values, [`STRIDE`] from one to the next.
+/// Rows of values, [`STRIDE`] or another multiple of 8 from one to the next.
 pub(crate) struct Rows<'a> {
     pub(crate) values: &'a mut [u16],
+    pub(crate) stride: usize,
     pub(crate) width: usize,
     pub(crate) height: usize,
+}
+
+/// What is done with sums to make 16 bits of them: some are added, and the lowest bits left out.
+#[derive(Clone, Copy)]
+pub(crate) struct Cut {
+    pub(crate) more: i32,
+    pub(crate) shift: u32,
 }
 
 /// Does a function of `x86` where its processor has AVX2, and returns.
@@ -50,22 +58,17 @@ pub(crate) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], ou
     });
 }
 
-/// The sums of values times their factors, without the lowest `shift` bits.
+/// The sums of values times their factors, made as short as `cut` tells.
 #[inline]
-pub(crate) fn raise<const N: usize>(
-    lines: Lines<'_, u16>,
-    by: [i16; N],
-    shift: u32,
-    out: Rows<'_>,
-) {
-    with_avx2!(x86::raise(lines, by, shift, out));
+pub(crate) fn raise<const N: usize>(lines: Lines<'_, u16>, by: [i16; N], cut: Cut, out: Rows<'_>) {
+    with_avx2!(x86::raise(lines, by, cut, out));
     in_lanes(lines, out, |lanes: [Short; N]| {
         let pair = |at: usize| Sums::of([lanes[at], lanes[at + 1]], [by[at], by[at + 1]]);
         let mut sum = pair(0);
         for at in (2..N).step_by(2) {
             sum = sum.plus(pair(at));
         }
-        sum.right(shift)
+        sum.more(cut.more).right(cut.shift)
     });
 }
 
@@ -87,7 +90,7 @@ fn in_lanes<S: Sample, const N: usize>(
     out: Rows<'_>,
     sum: impl Fn([Short; N]) -> Short,
 ) {
-    let rows = out.values.chunks_mut(STRIDE).take(out.height);
+    let rows = out.values.chunks_mut(out.stride).take(out.height);
     for (row, out) in rows
         .map(|row| &mut row[..out.width.next_multiple_of(8)])
         .enumerate()
@@ -166,6 +169,7 @@ mod tests {
             let [one, other] = &mut both;
             let rows = |values| Rows {
                 values,
+                stride: STRIDE,
                 width,
                 height: 16,
             };
@@ -186,7 +190,7 @@ mod tests {
                     step,
                 },
                 by,
-                2,
+                Cut { more: 3, shift: 2 },
                 rows(other),
             );
             let sum = |at: usize, value: &dyn Fn(usize) -> i32| -> i32 {
@@ -213,7 +217,7 @@ mod tests {
                 }
                 let from = y * stride + x;
                 let first = sum(from, &|at| bytes[at].into());
-                let second = sum(from, &|at| deep[at].into()) >> 2;
+                let second = (sum(from, &|at| deep[at].into()) + 3) >> 2;
                 assert_eq!(
                     [one[at], other[at]].map(u16::cast_signed).map(i32::from),
                     [first, second]

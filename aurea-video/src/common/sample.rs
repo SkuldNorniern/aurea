@@ -2,9 +2,9 @@
 
 use alloc::sync::Arc;
 
+use super::deep::{self, Cut, Rows};
 use super::lane::{Lane, Samples, Short, Wide};
 use super::weigh::{self, Lines};
-use super::{deep, deep::Rows};
 use crate::frame::Planes;
 
 /// The samples of a picture, of one byte or two.
@@ -243,7 +243,7 @@ impl Sample for u16 {
 
     #[inline]
     fn raise<const N: usize>(lines: Lines<'_, Self>, by: [i16; N], shift: u32, out: Rows<'_>) {
-        deep::raise(lines, by, shift, out);
+        deep::raise(lines, by, Cut { more: 0, shift }, out);
     }
 
     #[inline]

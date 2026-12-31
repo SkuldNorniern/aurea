@@ -2,7 +2,7 @@
 
 use core::arch::x86_64::*;
 
-use super::{BITS, Rows, STRIDE};
+use super::{BITS, Cut, Rows, STRIDE};
 use crate::common::weigh::Lines;
 
 /// The rows of `lines` with all that is read of them, and those of `out`.
@@ -13,11 +13,12 @@ fn rows<'a, T, const N: usize>(
 ) -> impl Iterator<Item = (&'a [T], &'a mut [u16])> {
     let Rows {
         values,
+        stride,
         width,
         height,
     } = out;
     let width = width.next_multiple_of(8);
-    let values = values.chunks_mut(STRIDE).take(height);
+    let values = values.chunks_mut(stride).take(height);
     values.enumerate().map(move |(row, out)| {
         let line = &lines.samples[row * lines.stride..];
         (&line[..(N - 1) * lines.step + width], &mut out[..width])
@@ -69,14 +70,10 @@ pub(super) fn raise_bytes<const N: usize>(lines: Lines<'_, u8>, by: [i16; N], ou
 
 /// See [`raise`](super::raise).
 #[target_feature(enable = "avx2")]
-pub(super) fn raise<const N: usize>(
-    lines: Lines<'_, u16>,
-    by: [i16; N],
-    shift: u32,
-    out: Rows<'_>,
-) {
+pub(super) fn raise<const N: usize>(lines: Lines<'_, u16>, by: [i16; N], cut: Cut, out: Rows<'_>) {
     let step = lines.step;
-    let shift = _mm_cvtsi32_si128(shift.cast_signed());
+    let more = _mm256_set1_epi32(cut.more);
+    let shift = _mm_cvtsi32_si128(cut.shift.cast_signed());
     let mut pairs = [_mm256_setzero_si256(); 4];
     for (pair, by) in pairs.iter_mut().zip(by.as_chunks::<2>().0) {
         *pair = _mm256_set1_epi32(i32::from(by[0]) & 0xFFFF | i32::from(by[1]) << 16);
@@ -85,7 +82,7 @@ pub(super) fn raise<const N: usize>(
         let mut at = 0;
         let (wide, rest) = out.as_chunks_mut::<16>();
         for out in wide {
-            let mut sums = [_mm256_setzero_si256(); 2];
+            let mut sums = [more; 2];
             for (tap, pair) in pairs[..N / 2].iter().enumerate() {
                 // SAFETY: there are 16 values from `at` on in each of the `N` rows.
                 let [one, other] = [2 * tap, 2 * tap + 1].map(|tap| unsafe {
@@ -107,7 +104,7 @@ pub(super) fn raise<const N: usize>(
             at += 16;
         }
         for out in rest.as_chunks_mut::<8>().0 {
-            let mut sum = _mm256_setzero_si256();
+            let mut sum = more;
             for (tap, pair) in pairs[..N / 2].iter().enumerate() {
                 // SAFETY: there are 8 values from `at` on in each of the `N` rows.
                 let [one, other] = [2 * tap, 2 * tap + 1].map(|tap| unsafe {

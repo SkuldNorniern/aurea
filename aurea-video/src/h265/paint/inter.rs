@@ -8,7 +8,7 @@ use super::super::slice::Weight;
 use super::{Canvas, Painter, put};
 use crate::Error;
 use crate::common::block::{Look, Source};
-use crate::common::deep::{self, Rows};
+use crate::common::deep::{self, Cut, Rows};
 use crate::common::lane::{Lane, Samples, Short, Sums, Total};
 use crate::common::sample::{How, Sample};
 use crate::common::weigh::Lines;
@@ -78,6 +78,7 @@ fn raise<S: Sample, const N: usize>(
     let (width, height) = (look.width, look.height);
     let out = Rows {
         values,
+        stride: deep::STRIDE,
         width,
         height,
     };
@@ -95,6 +96,7 @@ fn raise<S: Sample, const N: usize>(
         (_, _) => {
             let rows = Rows {
                 values: &mut *between,
+                stride: deep::STRIDE,
                 width,
                 height: height + N - 1,
             };
@@ -104,7 +106,7 @@ fn raise<S: Sample, const N: usize>(
                 stride: deep::STRIDE,
                 step: deep::STRIDE,
             };
-            deep::raise(lines, down, 6, out);
+            deep::raise(lines, down, Cut { more: 0, shift: 6 }, out);
         }
     }
 }
