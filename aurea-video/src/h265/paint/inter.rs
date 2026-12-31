@@ -238,7 +238,8 @@ impl<S: Sample> Painter<'_, S> {
                 }
                 return;
             }
-            if look.across == 0 || look.down == 0 {
+            // the two steps are faster for deeper samples
+            if size_of::<S>() == 1 && (look.across == 0 || look.down == 0) {
                 self.straight(plane, first, to);
                 return;
             }

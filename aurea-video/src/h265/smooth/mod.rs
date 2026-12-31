@@ -41,7 +41,10 @@ impl Edges<'_> {
     #[inline(always)]
     fn limits(&self, plane: usize, before: (usize, usize), own: (usize, usize), by: u8) -> Limits {
         let map = self.read.map;
-        let slice = &self.read.slices[map.unit(own.0, own.1).slice as usize];
+        let slice = match self.read.slices {
+            [slice] => slice,
+            slices => &slices[map.unit(own.0, own.1).slice as usize],
+        };
         let [p, q] = [before, own].map(|(x, y)| map.cell(x, y));
         let mean = (i32::from(p.quantizer) + i32::from(q.quantizer) + 1) >> 1;
         let [beta, moves] = slice.header.smoothing.offsets.map(i32::from);
@@ -65,14 +68,20 @@ impl Edges<'_> {
         }
     }
 
-    /// The limits for eight lines across an edge, in pairs. `of` has those of a line.
+    /// The limits for eight lines across an edge, in pairs. `by` tells how much each is smoothed, and
+    /// `of` gives the limits of one.
     #[inline(always)]
-    fn pairs(unit: usize, of: impl Fn(usize) -> Option<Limits>) -> [Option<Limits>; 4] {
-        if unit == 2 {
-            return [0, 2, 4, 6].map(of);
+    fn pairs(
+        plane: usize,
+        by: [u8; 4],
+        of: impl Fn(usize, u8) -> Limits,
+    ) -> Option<[Option<Limits>; 4]> {
+        // chroma only where a block is intra
+        let least = u8::from(plane > 0);
+        if by[0] | by[1] | by[2] | by[3] <= least {
+            return None;
         }
-        let [first, second] = [0, 4].map(of);
-        [first, first, second, second]
+        Some([0, 1, 2, 3].map(|pair| (by[pair] > least).then(|| of(pair, by[pair]))))
     }
 
     /// Smooths the edges between columns in some rows.
@@ -82,22 +91,32 @@ impl Edges<'_> {
         let width = self.read.size(plane).0;
         let height = rows.samples.len() / rows.stride;
         let depth = self.read.sequence.depth(plane);
+        let columns = map.columns / 2;
         // rows of samples in a unit of 4 of luma
         let unit = 4 >> down;
         for y in (0..height).step_by(8) {
+            // for each pair of lines
+            let units = [0, 2, 4, 6].map(|line| (rows.first + y + line) / unit);
+            let there = [0, 2, 4, 6].map(|line| {
+                let units = map
+                    .across
+                    .chunks(columns)
+                    .skip((rows.first + y + line) / unit);
+                units
+                    .take(usize::from(y + line < height))
+                    .next()
+                    .unwrap_or(&[])
+            });
             for x in (8..width).step_by(8) {
-                let limits = Self::pairs(unit, |line| {
-                    if y + line >= height {
-                        return None;
-                    }
-                    let (x, y) = ((x << across) / 4, (rows.first + y + line) / unit);
-                    let by = map.across[y * (map.columns / 2) + x / 2];
-                    let is_there = by > u8::from(plane > 0);
-                    is_there.then(|| self.limits(plane, (x - 1, y), (x, y), by))
+                let column = (x << across) / 4;
+                let by = there.map(|by| by.get(column / 2).copied().unwrap_or(0));
+                let limits = Self::pairs(plane, by, |pair, by| {
+                    let y = units[pair];
+                    self.limits(plane, (column - 1, y), (column, y), by)
                 });
-                if limits.iter().all(Option::is_none) {
+                let Some(limits) = limits else {
                     continue;
-                }
+                };
                 let samples = &mut rows.samples[y * rows.stride + x - 4..];
                 let mut lanes = Lane::turned(load(samples, rows.stride));
                 if smooth(plane, &mut lanes, limits, depth) {
@@ -118,19 +137,18 @@ impl Edges<'_> {
         let (unit, near) = (4 >> across, if plane == 0 { 4 } else { 2 });
         for y in (rows.first.next_multiple_of(8).max(8)..end).step_by(8) {
             let at = rows.at(0, y - near);
-            for x in (0..width).step_by(8) {
-                let limits = Self::pairs(unit, |line| {
-                    if x + line >= width {
-                        return None;
-                    }
-                    let (x, y) = ((x + line) / unit, (y << down) / 4);
-                    let by = map.down[y / 2 * map.columns + x];
-                    let is_there = by > u8::from(plane > 0);
-                    is_there.then(|| self.limits(plane, (x, y - 1), (x, y), by))
+            let row = (y << down) / 4;
+            let there = &map.down[row / 2 * map.columns..][..map.columns];
+            for (x, there) in (0..width).step_by(8).zip(there.chunks(8 / unit)) {
+                // for each pair of lines
+                let by = [0, 2, 4, 6].map(|line| there.get(line / unit).copied().unwrap_or(0));
+                let limits = Self::pairs(plane, by, |pair, by| {
+                    let column = (x + 2 * pair) / unit;
+                    self.limits(plane, (column, row - 1), (column, row), by)
                 });
-                if limits.iter().all(Option::is_none) {
+                let Some(limits) = limits else {
                     continue;
-                }
+                };
                 let samples = &mut rows.samples[at + x..];
                 let mut lanes = load(samples, rows.stride);
                 if near == 2 {
