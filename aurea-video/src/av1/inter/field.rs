@@ -2,16 +2,22 @@
 //! specification).
 
 use super::super::cells::Cells;
+use super::super::frame::Cell;
 use super::super::header::{Clock, FrameHeader};
 use super::super::reference::Reference;
 use super::Scale;
 use super::vector::Vector;
 use crate::Error;
+use crate::common::crew::each;
 use crate::common::grid::Grid;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::ptr;
 
 /// Most frames a vector is scaled for.
 const FARTHEST: i32 = 31;
+/// Units of 8 samples in 64: no path is followed from one such band of rows to another.
+const BAND: usize = 8;
 
 /// The part of a vector for one of so many frames, in 14 bits after the point.
 const SHARES: [u16; 32] = {
@@ -25,7 +31,7 @@ const SHARES: [u16; 32] = {
 };
 
 /// How 8 by 8 samples moved in some frames.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct Path {
     vector: Vector,
     /// How many, 0 when it is not known.
@@ -49,40 +55,59 @@ impl Path {
     }
 }
 
-/// What a frame leaves for the paths of others, for each 8 by 8 samples.
+/// What a frame leaves for the paths of others, for each 8 by 8 samples. Works on so many `threads`.
 pub(in super::super) fn paths(
     cells: &Cells,
     header: &FrameHeader,
     clock: Clock,
+    threads: usize,
 ) -> Result<Grid<Path>, Error> {
-    /// Longest vector that is kept.
-    const LONGEST: u16 = (1 << 12) - 1;
     let since = header
         .orders
         .map(|order| clock.distance(header.order, order));
-    let mut paths = Grid::new((cells.columns() / 2, cells.rows() / 2), Path::default())?;
+    let columns = cells.columns() / 2;
+    let mut paths = Grid::new((columns, cells.rows() / 2), Path::default())?;
     if header.is_intra() {
         return Ok(paths);
     }
-    for row in 0..cells.rows() / 2 {
-        for column in 0..cells.columns() / 2 {
-            let cell = cells.at(2 * column + 1, 2 * row + 1);
-            for (&reference, vector) in cell.references.iter().zip(cell.vectors) {
-                let Some(frames) = known(&since, reference) else {
-                    continue;
-                };
-                let longest = vector.down.unsigned_abs().max(vector.across.unsigned_abs());
-                if frames > 0 && longest <= LONGEST {
-                    *paths.at_mut(column, row) = Path {
-                        vector,
-                        // too far ones are not used, as these
-                        frames: if frames > FARTHEST { 0 } else { frames as u8 },
-                    };
+    let bands = paths.values.chunks_mut(BAND * columns).enumerate();
+    each(bands.collect(), threads, |(band, paths)| {
+        for (at, paths) in paths.chunks_mut(columns).enumerate() {
+            let row = 2 * (BAND * band + at) + 1;
+            // those of one block are the same
+            let mut last = (cells.at(1, row), path_of(cells.at(1, row), &since));
+            for (column, path) in paths.iter_mut().enumerate() {
+                let cell = cells.at(2 * column + 1, row);
+                if !ptr::eq(cell, last.0) {
+                    last = (cell, path_of(cell, &since));
                 }
+                *path = last.1;
             }
         }
-    }
+        Ok(())
+    })?;
     Ok(paths)
+}
+
+/// What a block leaves: the vector from the last of its references that came before.
+fn path_of(cell: &Cell, since: &[i32; 8]) -> Path {
+    /// Longest vector that is kept.
+    const LONGEST: u16 = (1 << 12) - 1;
+    let mut path = Path::default();
+    for (&reference, vector) in cell.references.iter().zip(cell.vectors) {
+        let Some(frames) = known(since, reference) else {
+            continue;
+        };
+        let longest = vector.down.unsigned_abs().max(vector.across.unsigned_abs());
+        if frames > 0 && longest <= LONGEST {
+            path = Path {
+                vector,
+                // too far ones are not used, as these
+                frames: if frames > FARTHEST { 0 } else { frames as u8 },
+            };
+        }
+    }
+    path
 }
 
 /// How many frames ago a reference was, `None` when there is none.
@@ -91,12 +116,13 @@ fn known(since: &[i32; 8], reference: i8) -> Option<i32> {
     since.get(at).copied()
 }
 
-/// The paths through a frame, from those of its references.
+/// The paths through a frame, from those of its references. Works on so many `threads`.
 pub(in super::super) fn field(
     header: &FrameHeader,
     references: &[(Arc<Reference>, Option<Scale>)],
     clock: Clock,
     (columns, rows): (usize, usize),
+    threads: usize,
 ) -> Result<Grid<Path>, Error> {
     const LAST: usize = 0;
     const LAST_2: usize = 1;
@@ -105,66 +131,85 @@ pub(in super::super) fn field(
     const LATER: [usize; 3] = [4, 5, 6];
     /// Later ones that are used at most when the last is too, less one.
     const ENOUGH: usize = 2;
-    let mut project = Project {
-        field: Grid::new((columns / 2, rows / 2), Path::default())?,
-        header,
-        references,
-        clock,
-    };
+    let (columns, rows) = (columns / 2, rows / 2);
     let order = |at: usize| header.orders[at + 1];
+    let is_like = |at: usize| {
+        let (reference, _) = &references[at];
+        let paths = &reference.paths;
+        !reference.header.is_intra() && paths.columns == columns && paths.rows() == rows
+    };
+    let mut sources = Vec::with_capacity(4);
+    let mut add = |at: usize, before: bool| {
+        let away = clock.distance(order(at), header.order);
+        if away.abs() <= FARTHEST {
+            sources.push(Source {
+                paths: &references[at].0.paths,
+                away,
+                // the way from the frame is the other one
+                sign: if before { -1 } else { 1 },
+            });
+        }
+    };
     let (last, _) = references.first().ok_or(Error::Damaged)?;
-    if last.header.orders[LATER[2] + 1] != order(GOLDEN) {
-        project.add(LAST, true);
+    if last.header.orders[LATER[2] + 1] != order(GOLDEN) && is_like(LAST) {
+        add(LAST, true);
     }
     let mut used = 0;
     for at in LATER {
-        if used < ENOUGH && clock.distance(order(at), header.order) > 0 {
-            used += usize::from(project.add(at, false));
+        if used < ENOUGH && clock.distance(order(at), header.order) > 0 && is_like(at) {
+            used += 1;
+            add(at, false);
         }
     }
-    if used < ENOUGH {
-        project.add(LAST_2, true);
+    if used < ENOUGH && is_like(LAST_2) {
+        add(LAST_2, true);
     }
-    Ok(project.field)
+    let mut field = Grid::new((columns, rows), Path::default())?;
+    let bands = field.values.chunks_mut(BAND * columns).enumerate();
+    each(bands.collect(), threads, |(band, field)| {
+        for source in &sources {
+            source.project(field, BAND * band);
+        }
+        Ok(())
+    })?;
+    Ok(field)
 }
 
-struct Project<'a> {
-    field: Grid<Path>,
-    header: &'a FrameHeader,
-    references: &'a [(Arc<Reference>, Option<Scale>)],
-    clock: Clock,
+/// A reference whose paths go through the frame.
+struct Source<'a> {
+    paths: &'a Grid<Path>,
+    /// Frames from the one that is decoded to it.
+    away: i32,
+    sign: i32,
 }
 
-impl Project<'_> {
-    /// Follows the paths of a reference to where they pass the frame. Tells whether it has any.
-    fn add(&mut self, at: usize, before: bool) -> bool {
-        let (reference, _) = &self.references[at];
-        let from = &reference.paths;
-        let (columns, rows) = (self.field.columns, self.field.rows());
-        if reference.header.is_intra() || from.columns != columns || from.rows() != rows {
-            return false;
-        }
-        let order = self.header.orders[at + 1];
-        let away = self.clock.distance(order, self.header.order);
-        if away.abs() > FARTHEST {
-            return true;
-        }
-        // the way from the frame is the other one
-        let sign = if before { -1 } else { 1 };
+impl Source<'_> {
+    /// Follows the paths to where they pass the frame, for the rows of `field` from `first` on. None
+    /// leaves them.
+    fn project(&self, field: &mut [Path], first: usize) {
+        let columns = self.paths.columns;
+        let rows = field.len() / columns;
+        // most are as the one before
+        let (mut last, mut by) = (Path::default(), None);
         for row in 0..rows {
-            for column in 0..columns {
-                let path = *from.at(column, row);
-                let Some(vector) = path.over(away * sign) else {
+            let from = self.paths.values[(first + row) * columns..][..columns].iter();
+            for (column, &path) in from.enumerate() {
+                if path != last {
+                    let vector = path.over(self.away * self.sign);
+                    let step = |way: i16| self.sign * i32::from(way);
+                    by = vector.map(|vector| (step(vector.down), step(vector.across)));
+                    last = path;
+                }
+                let Some((down, across)) = by else {
                     continue;
                 };
-                let down = passed(row, sign * i32::from(vector.down), rows, 0);
-                let across = passed(column, sign * i32::from(vector.across), columns, 8);
+                let down = passed(row, down, rows, 0);
+                let across = passed(column, across, columns, 8);
                 if let (Some(row), Some(column)) = (down, across) {
-                    *self.field.at_mut(column, row) = path;
+                    field[row * columns + column] = path;
                 }
             }
         }
-        true
     }
 }
 

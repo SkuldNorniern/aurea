@@ -71,8 +71,15 @@ impl Settings {
         let (columns, rows) = (units(size.coded_width), units(size.height));
         let before = primary.and_then(|primary| primary.segments.as_ref());
         let before = before.filter(|before| (before.columns, before.rows()) == (columns, rows));
+        let threads = threads(pixels).min(most_threads);
         let field = if header.motion.from_references {
-            let paths = field(&header, &references, sequence.clock, (columns, rows))?;
+            let paths = field(
+                &header,
+                &references,
+                sequence.clock,
+                (columns, rows),
+                threads,
+            )?;
             Some(paths)
         } else {
             None
@@ -84,7 +91,7 @@ impl Settings {
                 let levels = header.quantizer.matrices?;
                 Weights::new(levels[plane], plane)
             }),
-            threads: threads(pixels).min(most_threads),
+            threads,
             statistics: primary.map_or_else(
                 || Statistics::first(header.quantizer.base),
                 |primary| Arc::clone(&primary.statistics),

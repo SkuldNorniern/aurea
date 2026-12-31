@@ -50,7 +50,12 @@ impl Reference {
             },
         );
         Ok(Self {
-            paths: paths(cells, &settings.header, settings.sequence.clock)?,
+            paths: paths(
+                cells,
+                &settings.header,
+                settings.sequence.clock,
+                settings.threads,
+            )?,
             sequence: settings.sequence,
             header: settings.header,
             planes: Arc::new(planes),
