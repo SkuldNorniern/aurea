@@ -56,12 +56,12 @@ impl Bytes {
     }
 
     #[inline(always)]
-    pub(super) fn halves(self) -> [Short; 2] {
+    pub(crate) fn halves(self) -> [Short; 2] {
         self.two().map(|half| Short::load_bytes(&half))
     }
 
     #[inline(always)]
-    pub(super) fn of_halves(halves: [Short; 2]) -> Self {
+    pub(crate) fn of_halves(halves: [Short; 2]) -> Self {
         let halves = halves.map(|half| {
             let mut out = [0; 8];
             half.store_bytes(&mut out);

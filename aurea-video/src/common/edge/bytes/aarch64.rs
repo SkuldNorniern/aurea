@@ -71,7 +71,7 @@ impl Bytes {
     }
 
     #[inline(always)]
-    pub(super) fn halves(self) -> [Short; 2] {
+    pub(crate) fn halves(self) -> [Short; 2] {
         // SAFETY: NEON is part of the target.
         let halves = unsafe { [vmovl_u8(vget_low_u8(self.0)), vmovl_high_u8(self.0)] };
         // SAFETY: NEON is part of the target.
@@ -79,7 +79,7 @@ impl Bytes {
     }
 
     #[inline(always)]
-    pub(super) fn of_halves([low, high]: [Short; 2]) -> Self {
+    pub(crate) fn of_halves([low, high]: [Short; 2]) -> Self {
         // SAFETY: NEON is part of the target.
         Self(unsafe { vqmovun_high_s16(vqmovun_s16(low.into()), high.into()) })
     }

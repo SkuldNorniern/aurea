@@ -1,74 +1,15 @@
 //! The loop filter (RFC 6386 section 15), run over the whole frame once it is reconstructed, one
 //! macroblock at a time in raster order.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-// a place is one index into all eight lanes
-#![allow(clippy::needless_range_loop)]
+
+use alloc::vec::Vec;
+use core::array;
 
 use super::header::Carried;
 use super::modes::{B_PRED, MbInfo, Modes, Motion};
+use crate::common::edge::{Bytes, Limits, Near, is_kept, narrow};
+use crate::common::lane::{Samples, Short};
 use crate::frame::Planes;
-
-/// Samples across an edge, four on each side, for `N` places along it.
-type Lanes<const N: usize> = [[u8; N]; 8];
-
-/// Which way an edge runs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Edge {
-    /// Samples left and right of it.
-    Upright,
-    /// Samples above and below it.
-    Level,
-}
-
-impl Edge {
-    #[inline(always)]
-    fn gather<const N: usize>(self, block: &[u8], stride: usize) -> Lanes<N> {
-        let mut lanes = [[0; N]; 8];
-        if self == Self::Level {
-            for (lane, line) in lanes.iter_mut().zip(block.chunks(stride)) {
-                lane.copy_from_slice(&line[..N]);
-            }
-            return lanes;
-        }
-        let (rows, _) = lanes.as_flattened_mut().as_chunks_mut::<8>();
-        for (row, line) in rows.iter_mut().zip(block.chunks(stride)) {
-            row.copy_from_slice(&line[..8]);
-        }
-        // `N` rows of eight become eight rows of `N`
-        turned(lanes, N.ilog2())
-    }
-
-    #[inline(always)]
-    fn scatter<const N: usize>(self, lanes: Lanes<N>, block: &mut [u8], stride: usize) {
-        if self == Self::Level {
-            for (lane, line) in lanes.iter().zip(block.chunks_mut(stride)) {
-                line[..N].copy_from_slice(lane);
-            }
-            return;
-        }
-        let lanes = turned(lanes, 3);
-        let (rows, _) = lanes.as_flattened().as_chunks::<8>();
-        for (row, line) in rows.iter().zip(block.chunks_mut(stride)) {
-            line[..8].copy_from_slice(row);
-        }
-    }
-}
-
-/// The rows and columns swapped, for `1 << bits` rows. Each step interleaves the two halves, which
-/// moves a sample from place `n` to `2 * n`, round the end.
-#[inline(always)]
-fn turned<const N: usize>(mut lanes: Lanes<N>, bits: u32) -> Lanes<N> {
-    for _ in 0..bits {
-        let mut next = [[0; N]; 8];
-        let (first, second) = lanes.as_flattened().split_at(4 * N);
-        let (pairs, _) = next.as_flattened_mut().as_chunks_mut::<2>();
-        for (pair, (a, b)) in pairs.iter_mut().zip(first.iter().zip(second)) {
-            *pair = [*a, *b];
-        }
-        lanes = next;
-    }
-    lanes
-}
 
 /// How strongly a macroblock's edges are filtered (section 15.4).
 #[derive(Clone, Copy)]
@@ -162,177 +103,180 @@ fn macroblock(planes: &mut Planes, (col, row): (usize, usize), strength: Strengt
         above: row > 0,
         inside,
     };
-    let (stride, uv_stride) = (planes.y_stride, planes.uv_stride);
-    strength.plane::<16>(&mut planes.y, stride, (col, row), edges);
+    let at = (row * planes.y_stride + col) * 16;
+    strength.luma(&mut planes.y, planes.y_stride, at, edges);
     if !strength.simple {
-        strength.plane::<8>(&mut planes.u, uv_stride, (col, row), edges);
-        strength.plane::<8>(&mut planes.v, uv_stride, (col, row), edges);
+        let at = (row * planes.uv_stride + col) * 8;
+        let both = [&mut planes.u, &mut planes.v].map(Vec::as_mut_slice);
+        strength.chroma(both, planes.uv_stride, at, edges);
     }
 }
+
+/// Samples across an edge, four on each side, for 16 places along it.
+type Lanes = [Bytes; 8];
 
 impl Strength {
-    /// Filters one plane of a macroblock, `N` samples a side: the upright edges, then the level.
-    fn plane<const N: usize>(
-        self,
-        plane: &mut [u8],
-        stride: usize,
-        (col, row): (usize, usize),
-        edges: Edges,
-    ) {
-        let at = (row * stride + col) * N;
-        let ways = [
-            (Edge::Upright, edges.left, 4),
-            (Edge::Level, edges.above, 4 * stride),
-        ];
-        for (edge, shared, step) in ways {
-            // four samples before the edge
-            if shared {
-                self.filter::<N>(&mut plane[at - step..], stride, edge, true);
-            }
-            if edges.inside {
-                for i in 0..N / 4 - 1 {
-                    self.filter::<N>(&mut plane[at + i * step..], stride, edge, false);
+    fn luma(self, plane: &mut [u8], stride: usize, at: usize, edges: Edges) {
+        // four samples before the edge
+        let mut upright = |from: usize, outer: bool| {
+            let block = &mut plane[from..];
+            let mut lanes = Bytes::columns_8(|row| part(&block[row * stride..]));
+            self.filter(&mut lanes, outer);
+            for (pair, two) in Bytes::rows_8(lanes).into_iter().enumerate() {
+                for (row, samples) in two.two().iter().enumerate() {
+                    block[(2 * pair + row) * stride..][..8].copy_from_slice(samples);
                 }
             }
+        };
+        if edges.left {
+            upright(at - 4, true);
+        }
+        if edges.inside {
+            (0..3).for_each(|edge| upright(at + 4 * edge, false));
+        }
+        let mut level = |from: usize, outer: bool| {
+            let block = &mut plane[from..];
+            let mut lanes = array::from_fn(|row| Bytes::load(&part(&block[row * stride..])));
+            self.filter(&mut lanes, outer);
+            for (lane, row) in lanes.into_iter().zip(block.chunks_mut(stride)) {
+                if let Some(row) = row.first_chunk_mut() {
+                    lane.store(row);
+                }
+            }
+        };
+        if edges.above {
+            level(at - 4 * stride, true);
+        }
+        if edges.inside {
+            (0..3).for_each(|edge| level(at + 4 * edge * stride, false));
         }
     }
 
-    /// Filters `N` places along the edge four samples into `block`: a macroblock's own, or one
+    /// Both planes at once, each with half of the places.
+    fn chroma(self, planes: [&mut [u8]; 2], stride: usize, at: usize, edges: Edges) {
+        let [u, v] = planes;
+        let mut upright = |from: usize, outer: bool| {
+            let (u, v) = (&mut u[from..], &mut v[from..]);
+            let mut lanes = Bytes::columns_8(|row| match row {
+                0..8 => part(&u[row * stride..]),
+                _ => part(&v[(row - 8) * stride..]),
+            });
+            self.filter(&mut lanes, outer);
+            for (pair, two) in Bytes::rows_8(lanes).into_iter().enumerate() {
+                let plane = if pair < 4 { &mut *u } else { &mut *v };
+                for (row, samples) in two.two().iter().enumerate() {
+                    plane[(2 * (pair % 4) + row) * stride..][..8].copy_from_slice(samples);
+                }
+            }
+        };
+        if edges.left {
+            upright(at - 4, true);
+        }
+        if edges.inside {
+            upright(at, false);
+        }
+        let mut level = |from: usize, outer: bool| {
+            let (u, v) = (&mut u[from..], &mut v[from..]);
+            let mut lanes = array::from_fn(|row| {
+                let half =
+                    |plane: &[u8]| u128::from(u64::from_le_bytes(part(&plane[row * stride..])));
+                Bytes::load(&(half(u) | half(v) << 64).to_le_bytes())
+            });
+            self.filter(&mut lanes, outer);
+            for (row, lane) in lanes.into_iter().enumerate() {
+                let [first, last] = lane.two();
+                u[row * stride..][..8].copy_from_slice(&first);
+                v[row * stride..][..8].copy_from_slice(&last);
+            }
+        };
+        if edges.above {
+            level(at - 4 * stride, true);
+        }
+        if edges.inside {
+            level(at, false);
+        }
+    }
+
+    /// Filters the places along the edge in the middle of `lanes`: a macroblock's own, or one
     /// inside it.
-    fn filter<const N: usize>(self, block: &mut [u8], stride: usize, edge: Edge, outer: bool) {
-        let mut lanes = edge.gather::<N>(block, stride);
+    #[inline(always)]
+    fn filter(self, lanes: &mut Lanes, outer: bool) {
+        let edge = if outer { self.outer } else { self.inner };
+        let limits = [self.interior, edge, self.detail].map(u16::from);
+        let limits = Limits::<Bytes>::of(limits, limits);
+        // the simple filter looks at the edge only
+        let sides = if self.simple { 1 } else { 4 };
+        let kept = is_kept(lanes, sides, &limits);
+        if kept.every() {
+            return;
+        }
+        let mut done = *lanes;
         if self.simple {
-            self.simple(&mut lanes, outer);
+            closer(&mut done);
         } else if outer {
-            self.outer(&mut lanes);
+            self.shared(&mut done);
         } else {
-            self.inner(&mut lanes);
+            narrow(&mut done, &limits);
         }
-        edge.scatter(lanes, block, stride);
+        for (lane, done) in lanes.iter_mut().zip(done) {
+            *lane = kept.pick(*lane, done);
+        }
     }
 
+    /// The edge of a macroblock, where three samples on each side change unless there is detail.
     #[inline(always)]
-    fn step(p1: u8, p0: u8, q0: u8, q1: u8) -> u8 {
-        let near = p0.abs_diff(q0);
-        // no limit is as high as 255
-        near.saturating_add(near)
-            .saturating_add(p1.abs_diff(q1) >> 1)
-    }
-
-    /// Whether place `n` is smooth enough on both sides to be filtered.
-    #[inline(always)]
-    fn smooth<const N: usize>(self, lanes: &Lanes<N>, n: usize, limit: u8) -> bool {
-        // written out: a closure over the lanes is not always inlined, and then none of this is
-        // done for many places at once
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = lanes;
-        let (p3, p2, p1, p0) = (p3[n], p2[n], p1[n], p0[n]);
-        let (q0, q1, q2, q3) = (q0[n], q1[n], q2[n], q3[n]);
-        let most = (p3.abs_diff(p2))
-            .max(p2.abs_diff(p1))
-            .max(p1.abs_diff(p0))
-            .max(q3.abs_diff(q2))
-            .max(q2.abs_diff(q1))
-            .max(q1.abs_diff(q0));
-        (most <= self.interior) & (Self::step(p1, p0, q0, q1) <= limit)
-    }
-
-    #[inline(always)]
-    fn detailed<const N: usize>(self, lanes: &Lanes<N>, n: usize) -> bool {
-        let (p, q) = (
-            lanes[2][n].abs_diff(lanes[3][n]),
-            lanes[5][n].abs_diff(lanes[4][n]),
-        );
-        p.max(q) > self.detail
-    }
-
-    fn simple<const N: usize>(self, lanes: &mut Lanes<N>, outer: bool) {
-        let limit = if outer { self.outer } else { self.inner };
-        for n in 0..N {
-            let on = Self::step(lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]) <= limit;
-            let [p1, p0, q0, q1] = [2, 3, 4, 5].map(|lane: usize| signed(lanes[lane][n]));
-            let (up, down) = halves(only(on, across(p1.saturating_sub(q1), p0, q0)));
-            lanes[3][n] = unsigned(p0.saturating_add(up));
-            lanes[4][n] = unsigned(q0.saturating_sub(down));
+    fn shared(self, lanes: &mut Lanes) {
+        let detail = Bytes::pair(self.detail, self.detail);
+        let [_, _, b, a, x, y, ..] = *lanes;
+        let detailed = b.apart(a).above(detail).or(y.apart(x).above(detail));
+        let mut close = *lanes;
+        closer(&mut close);
+        if !detailed.every() {
+            let mut halves = [[Short::all(0); 8]; 2];
+            for (at, lane) in lanes.iter().enumerate() {
+                [halves[0][at], halves[1][at]] = lane.halves();
+            }
+            let [low, high] = [moved(&halves[0]), moved(&halves[1])];
+            for (at, lane) in close.iter_mut().enumerate() {
+                *lane = detailed.pick(*lane, Bytes::of_halves([low[at], high[at]]));
+            }
         }
-    }
-
-    /// The edge of a macroblock, which changes three samples on each side.
-    fn outer<const N: usize>(self, lanes: &mut Lanes<N>) {
-        for n in 0..N {
-            let on = self.smooth(lanes, n, self.outer);
-            let detailed = self.detailed(lanes, n);
-            let (p2, p1, p0) = (
-                signed(lanes[1][n]),
-                signed(lanes[2][n]),
-                signed(lanes[3][n]),
-            );
-            let (q0, q1, q2) = (
-                signed(lanes[4][n]),
-                signed(lanes[5][n]),
-                signed(lanes[6][n]),
-            );
-            let by = only(on, across(p1.saturating_sub(q1), p0, q0));
-            // one of the two is zero
-            let (up, down) = halves(only(detailed, by));
-            let wide = i16::from(only(!detailed, by));
-            let near = ((27 * wide + 63) >> 7) as i8;
-            let mid = ((18 * wide + 63) >> 7) as i8;
-            let far = ((9 * wide + 63) >> 7) as i8;
-            lanes[1][n] = unsigned(p2.saturating_add(far));
-            lanes[2][n] = unsigned(p1.saturating_add(mid));
-            lanes[3][n] = unsigned(p0.saturating_add(near + up));
-            lanes[4][n] = unsigned(q0.saturating_sub(near + down));
-            lanes[5][n] = unsigned(q1.saturating_sub(mid));
-            lanes[6][n] = unsigned(q2.saturating_sub(far));
-        }
-    }
-
-    /// An edge inside a macroblock.
-    fn inner<const N: usize>(self, lanes: &mut Lanes<N>) {
-        for n in 0..N {
-            let on = self.smooth(lanes, n, self.inner);
-            let detailed = self.detailed(lanes, n);
-            let (p1, p0) = (signed(lanes[2][n]), signed(lanes[3][n]));
-            let (q0, q1) = (signed(lanes[4][n]), signed(lanes[5][n]));
-            let beyond = only(detailed, p1.saturating_sub(q1));
-            let (up, down) = halves(only(on, across(beyond, p0, q0)));
-            let beside = only(on & !detailed, (down + 1) >> 1);
-            lanes[2][n] = unsigned(p1.saturating_add(beside));
-            lanes[3][n] = unsigned(p0.saturating_add(up));
-            lanes[4][n] = unsigned(q0.saturating_sub(down));
-            lanes[5][n] = unsigned(q1.saturating_sub(beside));
-        }
+        *lanes = close;
     }
 }
 
-/// `beyond` and three times the step from `p0` to `q0`.
+/// The samples with three on each side of the edge moved, the farther the less.
 #[inline(always)]
-fn across(beyond: i8, p0: i8, q0: i8) -> i8 {
-    let step = q0.saturating_sub(p0);
-    beyond
-        .saturating_add(step)
-        .saturating_add(step)
-        .saturating_add(step)
+fn moved(lanes: &[Short; 8]) -> [Short; 8] {
+    let [p3, p2, p1, p0, q0, q1, q2, q3] = *lanes;
+    let clip = |value: Short| value.within(Short::all(-128), Short::all(127));
+    let step = q0.minus(p0);
+    let by = clip(clip(p1.minus(q1)).plus(step).plus(step).plus(step));
+    let part = |of: i16| by.times(of).plus(Short::all(63)).right::<7>();
+    let (near, mid, far) = (part(27), part(18), part(9));
+    [
+        p3,
+        p2.plus(far),
+        p1.plus(mid),
+        p0.plus(near),
+        q0.minus(near),
+        q1.minus(mid),
+        q2.minus(far),
+        q3,
+    ]
 }
 
-/// What the sample before an edge gains and the one after it loses.
+/// Moves the two samples beside the edge together, by those beside them too.
 #[inline(always)]
-fn halves(by: i8) -> (i8, i8) {
-    (by.saturating_add(3) >> 3, by.saturating_add(4) >> 3)
+fn closer(lanes: &mut Lanes) {
+    let [_, _, b, a, x, y, ..] = *lanes;
+    let everywhere = Bytes::pair(255, 255);
+    let [_, a, x, _] = Bytes::closer([b, a, x, y], everywhere, 8);
+    [lanes[3], lanes[4]] = [a, x];
 }
 
+/// The samples `from` starts with.
 #[inline(always)]
-fn only(on: bool, value: i8) -> i8 {
-    if on { value } else { 0 }
-}
-
-/// A sample with grey at zero.
-#[inline(always)]
-fn signed(sample: u8) -> i8 {
-    (sample ^ 0x80).cast_signed()
-}
-
-#[inline(always)]
-fn unsigned(value: i8) -> u8 {
-    value.cast_unsigned() ^ 0x80
+fn part<const N: usize>(from: &[u8]) -> [u8; N] {
+    from.first_chunk().copied().unwrap_or([0; N])
 }

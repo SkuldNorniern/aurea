@@ -75,7 +75,7 @@ impl Bytes {
     }
 
     #[inline(always)]
-    pub(super) fn halves(self) -> [Short; 2] {
+    pub(crate) fn halves(self) -> [Short; 2] {
         // SAFETY: SSE2 is there, or this module is not.
         unsafe {
             let zero = _mm_setzero_si128();
@@ -87,7 +87,7 @@ impl Bytes {
     }
 
     #[inline(always)]
-    pub(super) fn of_halves([low, high]: [Short; 2]) -> Self {
+    pub(crate) fn of_halves([low, high]: [Short; 2]) -> Self {
         // SAFETY: SSE2 is there, or this module is not.
         Self(unsafe { _mm_packus_epi16(low.into(), high.into()) })
     }
