@@ -5,8 +5,12 @@ use alloc::boxed::Box;
 use super::super::queue::{How, Residual, Steps, parts};
 use super::super::wave::Read;
 use super::Rows;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+use super::transform::x86::whole as whole_x86;
 use super::transform::{Pass, cosine, sine};
-use crate::common::lane::{Lane, Samples, Short};
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+use crate::common::avx2::Here;
+use crate::common::lane::{Lane, Samples, Short, Sums};
 use crate::common::sample::{Sample, by_eight};
 
 /// Values of a block of up to 32 by 32, in rows of its own side or of 8.
@@ -146,7 +150,7 @@ impl Residuals {
             (_, 2) => {
                 let mut lanes = [0, 1, 2, 3].map(|row| load(&values[8 * row..]));
                 for (used, shift) in [(4, 7), (4, shift)] {
-                    cosine(&mut lanes, Pass { used, shift });
+                    cosine::<Sums, 4>(&mut lanes, Pass { used, shift });
                     lanes = turned_4(lanes);
                 }
                 keep(lanes, done);
@@ -201,6 +205,17 @@ fn whole<const N: usize>(
     (columns, rows): (usize, usize),
     shift: u32,
 ) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    if N > 8
+        && let Some(here) = Here::find()
+    {
+        // SAFETY: AVX2 is there.
+        #[allow(unsafe_code)]
+        unsafe {
+            whole_x86::<N>(here, values, done, (columns, rows), shift);
+        }
+        return;
+    }
     // the columns after the first step, as rows of the next one
     let mut turned = [[Short::zero(); N]; 4];
     for first in (0..columns).step_by(8) {
@@ -212,7 +227,7 @@ fn whole<const N: usize>(
             used: rows,
             shift: 7,
         };
-        cosine(&mut lanes, pass);
+        cosine::<Sums, N>(&mut lanes, pass);
         for (eight, turned) in lanes.as_chunks::<8>().0.iter().zip(&mut turned) {
             turned[first..first + 8].copy_from_slice(&Lane::turned(*eight));
         }
@@ -222,7 +237,7 @@ fn whole<const N: usize>(
         shift,
     };
     for (lanes, done) in turned.iter_mut().zip(done.chunks_mut(8 * N)).take(N / 8) {
-        cosine(lanes, pass);
+        cosine::<Sums, N>(lanes, pass);
         for (at, eight) in lanes.as_chunks::<8>().0.iter().enumerate() {
             for (lane, row) in Lane::turned(*eight).into_iter().zip(done.chunks_mut(N)) {
                 store(lane, &mut row[8 * at..]);

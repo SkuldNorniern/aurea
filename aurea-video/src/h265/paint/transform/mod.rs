@@ -1,6 +1,10 @@
 //! Turns coefficients into differences (8.6.4 of the specification).
 
-use crate::common::lane::{Lane, Short, Sums, Total};
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[allow(unsafe_code)]
+pub(super) mod x86;
+
+use crate::common::lane::{Short, Sums, Total};
 
 /// Factors by coefficient, for the first 16 values of 32.
 #[rustfmt::skip]
@@ -50,10 +54,10 @@ pub(super) struct Pass {
 
 /// The transform of `N` lanes, 4, 8, 16 or 32, in place.
 #[inline(always)]
-pub(super) fn cosine<const N: usize>(lanes: &mut [Short; N], pass: Pass) {
-    let none = Sums::of([Short::zero(); 2], [0; 2]);
-    let first = Sums::of([lanes[0], lanes[N / 2]], [64, 64]).more(1 << pass.shift >> 1);
-    let second = Sums::of([lanes[0], lanes[N / 2]], [64, -64]).more(1 << pass.shift >> 1);
+pub(super) fn cosine<T: Total, const N: usize>(lanes: &mut [T::Lane; N], pass: Pass) {
+    let none = T::of([lanes[0]; 2], [0; 2]);
+    let first = T::of([lanes[0], lanes[N / 2]], [64, 64]).more(1 << pass.shift >> 1);
+    let second = T::of([lanes[0], lanes[N / 2]], [64, -64]).more(1 << pass.shift >> 1);
     let mut sums = [none; N];
     sums[0] = first;
     sums[1] = second;
@@ -67,7 +71,7 @@ pub(super) fn cosine<const N: usize>(lanes: &mut [Short; N], pass: Pass) {
                 let factor = |from: usize| FACTORS[from * 32 / N][at];
                 let next = from + 2 * step;
                 let pair = [lanes[from], lanes[next]];
-                *odd = odd.plus(Sums::of(pair, [factor(from), factor(next)]));
+                *odd = odd.plus(T::of(pair, [factor(from), factor(next)]));
                 from += 4 * step;
             }
         }

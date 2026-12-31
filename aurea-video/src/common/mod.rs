@@ -8,7 +8,7 @@
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[allow(unsafe_code)]
-mod avx2;
+pub(crate) mod avx2;
 pub(crate) mod bits;
 pub(crate) mod block;
 pub(crate) mod bool;

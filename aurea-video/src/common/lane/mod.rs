@@ -3,6 +3,9 @@
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[allow(unsafe_code)]
 mod aarch64;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[allow(unsafe_code)]
+pub(crate) mod broad;
 #[cfg(any(
     test,
     not(any(
@@ -155,7 +158,7 @@ pub(crate) trait Samples: Lane {
 
 /// Eight sums of 32 bits.
 pub(crate) trait Total: Copy {
-    type Lane: Samples;
+    type Lane: Copy;
 
     /// The sums of both times their factors.
     fn of(lanes: [Self::Lane; 2], by: [i16; 2]) -> Self;
@@ -324,7 +327,7 @@ mod tests {
     }
 
     /// What sums of `T` give on the same values.
-    fn sums<T: Total>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 3] {
+    fn sums<T: Total<Lane: Samples>>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 3] {
         let [a, b, c, d] = samples.map(|samples| T::Lane::load(&samples));
         let first = T::of([a, b], [by[0], by[1]]);
         let second = T::of([c, d], [by[2], by[3]]);

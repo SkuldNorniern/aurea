@@ -3,6 +3,17 @@
 use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
 use core::sync::atomic::{AtomicU8, Ordering};
 
+/// Made only where AVX2 is there.
+#[derive(Clone, Copy)]
+pub(crate) struct Here(());
+
+impl Here {
+    #[inline]
+    pub(crate) fn find() -> Option<Self> {
+        is_there().then_some(Self(()))
+    }
+}
+
 /// Whether the processor and the system have AVX2.
 #[inline]
 pub(crate) fn is_there() -> bool {
