@@ -51,13 +51,13 @@ impl Tile<'_> {
         let planes = if current.chroma { 3 } else { 1 };
         let segment = &self.settings.header.segments.all[usize::from(current.segment)];
         let quantizer = segment.quantizer(self.quantizer);
-        let plan = Plan {
-            current,
-            steps: [0, 1, 2].map(|plane| {
-                let is_used = !current.skip && plane < planes;
-                is_used.then(|| Steps::new(self.settings, plane, quantizer, segment))
-            }),
-        };
+        let mut steps = [None; 3];
+        if !current.skip {
+            for (plane, steps) in steps[..planes].iter_mut().enumerate() {
+                *steps = Some(Steps::new(self.settings, plane, quantizer, segment));
+            }
+        }
+        let plan = Plan { current, steps };
         let mut work = self.work(current);
         let part = Block::new(block.across.min(4), block.down.min(4));
         for down in (0..block.rows()).step_by(CHUNK) {
