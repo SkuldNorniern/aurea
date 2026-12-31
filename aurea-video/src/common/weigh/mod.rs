@@ -1,6 +1,6 @@
 //! Samples between those of a picture: sums of eight in a line, times their factors.
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[allow(unsafe_code)]
 mod x86;
 
@@ -24,7 +24,7 @@ pub(crate) fn bytes<'a>(
     mean: bool,
     out: impl Iterator<Item = &'a mut [u8]>,
 ) -> Option<()> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if x86::is_there() {
         // SAFETY: AVX2 is there.
         unsafe { x86::weigh(lines, taps, mean, out) };
