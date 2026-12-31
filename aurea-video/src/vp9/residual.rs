@@ -231,7 +231,7 @@ impl Source<'_, '_> {
             };
             room.weights[place] = weight;
             let value = value.wrapping_mul(factor) >> half;
-            room.values[place] = if self.bools.flag() { -value } else { value };
+            room.values[place] = self.bools.with_sign(value);
             places |= place;
             factor = quantizer[1];
         }

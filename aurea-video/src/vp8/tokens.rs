@@ -119,6 +119,21 @@ pub(super) fn read(
 
 /// Reads one block's tokens from position `first`, and gives the position after the last.
 fn read_block(
+    from: &mut BoolDecoder<'_>,
+    probs: &[[[u8; 11]; 3]; 8],
+    (first, context): (usize, usize),
+    factors: [i32; 2],
+    out: &mut [i16; 16],
+) -> u8 {
+    // its state stays out of memory
+    let mut reader = *from;
+    let end = read_all(&mut reader, probs, (first, context), factors, out);
+    *from = reader;
+    end
+}
+
+#[inline(always)]
+fn read_all(
     reader: &mut BoolDecoder<'_>,
     probs: &[[[u8; 11]; 3]; 8],
     (first, context): (usize, usize),
@@ -141,7 +156,7 @@ fn read_block(
         } else {
             (1, 1)
         };
-        let value = if reader.flag() { -value } else { value };
+        let value = reader.with_sign(value);
         // wraps as the reference decoder's 16 bits do
         #[allow(clippy::cast_possible_truncation)]
         let coeff = (value * factors[usize::from(at > 0)]) as i16;
@@ -156,6 +171,7 @@ fn read_block(
 }
 
 /// The value of a token of 2 or more.
+#[inline(always)]
 fn read_large(reader: &mut BoolDecoder<'_>, node: &[u8; 11]) -> i32 {
     let bit = |reader: &mut BoolDecoder<'_>, prob: u8| i32::from(reader.get(prob));
     if !reader.get(node[3]) {

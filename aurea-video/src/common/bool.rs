@@ -2,6 +2,7 @@
 
 /// Reads bools coded at a probability of `prob / 256` of being zero. Reading past the end of the
 /// partition yields zeros, as the reference decoder does.
+#[derive(Clone, Copy)]
 pub(crate) struct BoolDecoder<'a> {
     input: &'a [u8],
     /// `bits + 8` bits of the partition, the next ones at the top.
@@ -66,6 +67,26 @@ impl<'a> BoolDecoder<'a> {
     #[inline]
     pub fn flag(&mut self) -> bool {
         self.get(128)
+    }
+
+    /// `value`, or less than zero by as much when the next flag is set. Nobody can tell which, so it
+    /// is no branch.
+    #[inline(always)]
+    pub fn with_sign(&mut self, value: i32) -> i32 {
+        if self.bits < 0 {
+            self.fill();
+        }
+        let split = (self.range + 1) >> 1;
+        let big_split = u64::from(split) << self.bits;
+        let is_less = u32::from(self.value >= big_split);
+        let mask = is_less.wrapping_neg();
+        self.value -= big_split & u64::from(is_less).wrapping_neg();
+        self.range = split ^ (split ^ (self.range - split)) & mask;
+        let shift = self.range.leading_zeros() - 24;
+        self.range <<= shift;
+        self.bits -= shift.cast_signed();
+        let mask = mask.cast_signed();
+        (value ^ mask) - mask
     }
 
     /// An unsigned number of up to eight bits, most significant bit first.
