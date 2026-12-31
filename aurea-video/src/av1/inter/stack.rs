@@ -109,6 +109,8 @@ struct Search<'a> {
     row: usize,
     block: Block,
     references: [i8; 2],
+    /// How many frames before this one they are shown.
+    since: [i32; 2],
     stack: Stack,
     matches: Matches,
     /// Whether one was not as those around it.
@@ -128,6 +130,7 @@ impl Tile<'_> {
             row: current.row,
             block: current.block,
             references,
+            since: references.map(|reference| self.settings.since(reference)),
             stack: Stack::default(),
             matches: Matches::default(),
             new: false,
@@ -138,7 +141,7 @@ impl Tile<'_> {
     }
 }
 
-impl Search<'_> {
+impl<'a> Search<'a> {
     fn has_two(&self) -> bool {
         self.references[1] > 0
     }
@@ -200,10 +203,11 @@ impl Search<'_> {
         };
     }
 
-    fn cell(&self, column: usize, row: usize) -> Option<&Cell> {
+    fn cell(&self, column: usize, row: usize) -> Option<&'a Cell> {
         let inside = (self.columns[0]..self.columns[1]).contains(&column)
             && (self.rows[0]..self.rows[1]).contains(&row);
-        inside.then(|| self.cells.at(column, row))
+        let cells = self.cells;
+        inside.then(|| cells.at(column, row))
     }
 
     /// Looks at the blocks `by` units above.
@@ -218,10 +222,10 @@ impl Search<'_> {
         let first = self.column + usize::from(far && self.column.is_multiple_of(2));
         let mut at = 0;
         while at < end
-            && let Some(&cell) = self.cell(first + at, row)
+            && let Some(cell) = self.cell(first + at, row)
         {
             let len = seen(size, cell.block.columns(), far);
-            self.matches.above |= self.add(&cell, 2 * len as u16);
+            self.matches.above |= self.add(cell, 2 * len as u16);
             at += len;
         }
     }
@@ -238,10 +242,10 @@ impl Search<'_> {
         let first = self.row + usize::from(far && self.row.is_multiple_of(2));
         let mut at = 0;
         while at < end
-            && let Some(&cell) = self.cell(column, first + at)
+            && let Some(cell) = self.cell(column, first + at)
         {
             let len = seen(size, cell.block.rows(), far);
-            self.matches.left |= self.add(&cell, 2 * len as u16);
+            self.matches.left |= self.add(cell, 2 * len as u16);
             at += len;
         }
     }
@@ -249,9 +253,9 @@ impl Search<'_> {
     /// Looks at a block in the row above.
     fn scan_point(&mut self, column: usize) {
         let row = self.row.checked_sub(1);
-        let cell = row.and_then(|row| self.cell(column, row)).copied();
+        let cell = row.and_then(|row| self.cell(column, row));
         if let Some(cell) = cell.filter(|cell| cell.known) {
-            self.matches.above |= self.add(&cell, 4);
+            self.matches.above |= self.add(cell, 4);
         }
     }
 
@@ -335,9 +339,9 @@ impl Search<'_> {
         let settings = self.settings;
         let path = settings.field.as_ref()?.at(column / 2, row / 2);
         let mut pair = Pair::default();
-        for (vector, &reference) in pair.iter_mut().zip(&self.references) {
+        let references = self.references.into_iter().zip(self.since);
+        for (vector, (reference, frames)) in pair.iter_mut().zip(references) {
             if reference > 0 {
-                let frames = settings.since(reference);
                 *vector = path.over(frames)?.lowered(&settings.header.motion);
             }
         }
@@ -366,10 +370,10 @@ impl Search<'_> {
                 let (Some(column), Some(row)) = place else {
                     break;
                 };
-                let Some(&cell) = self.cell(column, row) else {
+                let Some(cell) = self.cell(column, row) else {
                     break;
                 };
-                self.add_other(&cell, &mut others);
+                self.add_other(cell, &mut others);
                 at += if above {
                     cell.block.columns()
                 } else {

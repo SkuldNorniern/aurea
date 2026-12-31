@@ -101,8 +101,15 @@ impl Beside {
     /// Which ones tell one group of references from another: whether the first is used less, as
     /// often or more.
     fn compare(self, first: &[i8], second: &[i8]) -> usize {
-        let used = self.0.into_iter().flatten().flatten();
-        let count = |group: &[i8]| used.clone().filter(|one| group.contains(one)).count();
+        // four bits for each
+        let mut used = 0_u32;
+        for reference in self.0.into_iter().flatten().flatten() {
+            used += 1 << (4 * u32::from(reference.max(0).unsigned_abs()));
+        }
+        let count = |group: &[i8]| -> u32 {
+            let own = group.iter().map(|one| used >> (4 * one) & 15);
+            own.sum()
+        };
         match count(first).cmp(&count(second)) {
             Ordering::Less => 0,
             Ordering::Equal => 1,

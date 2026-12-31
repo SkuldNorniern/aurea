@@ -13,6 +13,17 @@ use alloc::sync::Arc;
 /// Most frames a vector is scaled for.
 const FARTHEST: i32 = 31;
 
+/// The part of a vector for one of so many frames, in 14 bits after the point.
+const SHARES: [u16; 32] = {
+    let mut shares = [0; 32];
+    let mut frames = 1;
+    while frames < 32 {
+        shares[frames] = (1 << 14) / frames as u16;
+        frames += 1;
+    }
+    shares
+};
+
 /// How 8 by 8 samples moved in some frames.
 #[derive(Clone, Copy, Debug, Default)]
 pub(in super::super) struct Path {
@@ -28,7 +39,7 @@ impl Path {
         if self.frames == 0 {
             return None;
         }
-        let share = (1 << 14) / i32::from(self.frames);
+        let share = i32::from(SHARES[usize::from(self.frames & 31)]);
         let by = frames.clamp(-FARTHEST, FARTHEST) * share;
         Some(self.vector.each(|way| {
             let scaled = way * by;

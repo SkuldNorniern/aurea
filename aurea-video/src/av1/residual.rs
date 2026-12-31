@@ -38,7 +38,8 @@ impl Levels {
 /// How the coefficients of a block's transforms are read.
 struct Plan<'a> {
     current: &'a Current,
-    steps: [Steps<'a>; 3],
+    /// Of each plane that has coefficients.
+    steps: [Option<Steps<'a>>; 3],
 }
 
 impl Tile<'_> {
@@ -52,7 +53,10 @@ impl Tile<'_> {
         let quantizer = segment.quantizer(self.quantizer);
         let plan = Plan {
             current,
-            steps: [0, 1, 2].map(|plane| Steps::new(self.settings, plane, quantizer, segment)),
+            steps: [0, 1, 2].map(|plane| {
+                let is_used = !current.skip && plane < planes;
+                is_used.then(|| Steps::new(self.settings, plane, quantizer, segment))
+            }),
         };
         let mut work = self.work(current);
         let part = Block::new(block.across.min(4), block.down.min(4));
@@ -251,6 +255,7 @@ impl Tile<'_> {
             self.chroma_kernels(current, part)
         };
         let coded = transform.coded();
+        let steps = plan.steps[plane].as_ref().ok_or(Error::Damaged)?;
         let class = kernels.class();
         let count = self.read_count(coded, size, chroma, class);
         let order = match class {
@@ -271,7 +276,7 @@ impl Tile<'_> {
             Class::Down => self.read_sizes::<Down>(places, group),
             Class::Across => self.read_sizes::<Across>(places, group),
         };
-        let (edge, rows) = self.read_values(used, part, group, &plan.steps[plane], kernels)?;
+        let (edge, rows) = self.read_values(used, part, group, steps, kernels)?;
         self.put_edges(part, edge);
         Ok(Read {
             count: used,
