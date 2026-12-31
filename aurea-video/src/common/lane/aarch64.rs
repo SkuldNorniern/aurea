@@ -282,6 +282,38 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn times_high(self, by: i16) -> Self {
+        // SAFETY: NEON is part of the target.
+        unsafe {
+            let low = vmull_n_s16(vget_low_s16(self.0), by);
+            let high = vmull_high_n_s16(self.0, by);
+            Self(vuzp2q_s16(
+                vreinterpretq_s16_s32(low),
+                vreinterpretq_s16_s32(high),
+            ))
+        }
+    }
+
+    #[inline(always)]
+    fn turned_fours([a, b, c, d]: [Self; 4]) -> [Self; 4] {
+        // SAFETY: NEON is part of the target.
+        unsafe {
+            let two = |one, other| {
+                let (even, odd) = (vtrn1q_s16(one, other), vtrn2q_s16(one, other));
+                [vreinterpretq_s32_s16(even), vreinterpretq_s32_s16(odd)]
+            };
+            let ([a, b], [c, d]) = (two(a.0, b.0), two(c.0, d.0));
+            [
+                vtrn1q_s32(a, c),
+                vtrn1q_s32(b, d),
+                vtrn2q_s32(a, c),
+                vtrn2q_s32(b, d),
+            ]
+            .map(|lane| Self(vreinterpretq_s16_s32(lane)))
+        }
+    }
+
+    #[inline(always)]
     fn least(self, other: Self) -> Self {
         // SAFETY: NEON is part of the target.
         Self(unsafe { vminq_s16(self.0, other.0) })

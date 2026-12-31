@@ -187,6 +187,16 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn times_high(self, by: i16) -> Self {
+        self.map(|value| ((i32::from(value) * i32::from(by)) >> 16) as i16)
+    }
+
+    #[inline(always)]
+    fn turned_fours(lanes: [Self; 4]) -> [Self; 4] {
+        array::from_fn(|row| array::from_fn(|at| lanes[at % 4][at / 4 * 4 + row]))
+    }
+
+    #[inline(always)]
     fn least(self, other: Self) -> Self {
         array::from_fn(|at| self[at].min(other[at]))
     }

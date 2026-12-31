@@ -130,6 +130,13 @@ pub(crate) trait Samples: Lane {
 
     fn times(self, by: i16) -> Self;
 
+    /// The products without their lowest 16 bits, rounded down.
+    fn times_high(self, by: i16) -> Self;
+
+    /// The rows and columns of the four by four values in the first halves swapped, and of those in
+    /// the last.
+    fn turned_fours(lanes: [Self; 4]) -> [Self; 4];
+
     fn least(self, other: Self) -> Self;
 
     fn most(self, other: Self) -> Self;
@@ -344,7 +351,7 @@ mod tests {
     }
 
     /// What the steps on samples give on the same ones.
-    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 39] {
+    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 44] {
         let [a, b, c, d] = samples.map(|samples| T::load(&samples));
         let meant = a.above(b);
         let sums = [a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d];
@@ -384,6 +391,7 @@ mod tests {
         ];
         let mut bytes_out = [0; 8];
         a.minus(b).store_bytes(&mut bytes_out);
+        let [t0, t1, t2, t3] = T::turned_fours([a, b, c, d]);
         let factors = [by[0], by[1], by[2], by[3], 5, -7, 128, 3].map(|by| by >> 5);
         let done = [
             a.plus(b),
@@ -403,6 +411,11 @@ mod tests {
             T::weigh_8(eight, factors, 11),
             T::blend([a, b], [c, d], 5000, 9),
             a.times(-3),
+            a.minus(b).times_high(by[0]),
+            t0,
+            t1,
+            t2,
+            t3,
             a.least(b),
             a.most(b),
             a.pull(b, 60, 3),

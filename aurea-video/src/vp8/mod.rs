@@ -239,20 +239,26 @@ impl Decoder {
 
 /// Adds the residuals to the predicted macroblock. `luma_done` when its subblocks have theirs.
 fn add_residual(planes: &mut Planes, (col, row): (usize, usize), coeffs: &Coeffs, luma_done: bool) {
-    let blocks = coeffs.blocks.iter().zip(coeffs.ends);
+    // two blocks beside each other at once
+    let blocks = coeffs.blocks.as_chunks::<2>().0;
+    let blocks = blocks.iter().zip(coeffs.ends.as_chunks().0);
     if !luma_done {
         let stride = planes.y_stride;
         let start = (row * stride + col) * 16;
-        for (i, (block, end)) in blocks.clone().take(16).enumerate() {
-            let at = start + (i / 4 * stride + i % 4) * 4;
-            transform::add(&mut planes.y, stride, at, block, end);
+        for (pair, (blocks, ends)) in blocks.clone().take(8).enumerate() {
+            let at = start + pair / 2 * 4 * stride + pair % 2 * 8;
+            transform::add(&mut planes.y, stride, at, blocks, *ends);
         }
     }
     let stride = planes.uv_stride;
     let start = (row * stride + col) * 8;
-    for (i, (block, end)) in blocks.skip(16).take(8).enumerate() {
-        let plane = if i < 4 { &mut planes.u } else { &mut planes.v };
-        let at = start + (i % 4 / 2 * stride + i % 2) * 4;
-        transform::add(plane, stride, at, block, end);
+    for (pair, (blocks, ends)) in blocks.skip(8).enumerate() {
+        let plane = if pair < 2 {
+            &mut planes.u
+        } else {
+            &mut planes.v
+        };
+        let at = start + pair % 2 * 4 * stride;
+        transform::add(plane, stride, at, blocks, *ends);
     }
 }

@@ -157,7 +157,8 @@ fn subblocks(
         for (line, samples) in plane[at..].chunks_mut(stride).zip(samples) {
             line[..4].copy_from_slice(&samples);
         }
-        transform::add(plane, stride, at, &coeffs.blocks[block], coeffs.ends[block]);
+        let (coeffs, end) = (coeffs.blocks[block], coeffs.ends[block]);
+        transform::add(plane, stride, at, &[coeffs], [end]);
     }
 }
 

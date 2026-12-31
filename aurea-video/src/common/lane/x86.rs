@@ -326,6 +326,37 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn times_high(self, by: i16) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_mulhi_epi16(self.0, _mm_set1_epi16(by)) })
+    }
+
+    #[inline(always)]
+    fn turned_fours([a, b, c, d]: [Self; 4]) -> [Self; 4] {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let (low, high) = (
+                [_mm_unpacklo_epi16(a.0, b.0), _mm_unpacklo_epi16(c.0, d.0)],
+                [_mm_unpackhi_epi16(a.0, b.0), _mm_unpackhi_epi16(c.0, d.0)],
+            );
+            let (first, second) = (
+                _mm_unpacklo_epi32(low[0], low[1]),
+                _mm_unpacklo_epi32(high[0], high[1]),
+            );
+            let (third, fourth) = (
+                _mm_unpackhi_epi32(low[0], low[1]),
+                _mm_unpackhi_epi32(high[0], high[1]),
+            );
+            [
+                Self(_mm_unpacklo_epi64(first, second)),
+                Self(_mm_unpackhi_epi64(first, second)),
+                Self(_mm_unpacklo_epi64(third, fourth)),
+                Self(_mm_unpackhi_epi64(third, fourth)),
+            ]
+        }
+    }
+
+    #[inline(always)]
     fn least(self, other: Self) -> Self {
         // SAFETY: SSE2 is there, or this module is not.
         Self(unsafe { _mm_min_epi16(self.0, other.0) })
