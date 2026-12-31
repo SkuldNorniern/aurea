@@ -2,7 +2,7 @@
 
 use core::array;
 
-use super::{Found, Lane, Samples, round};
+use super::{Found, Lane, Samples, Total, round};
 use crate::av1::symbols::{adapt, find};
 
 pub(crate) type Short = [i16; 8];
@@ -244,6 +244,38 @@ impl Samples for Short {
         for (at, pixel) in pixels.iter_mut().enumerate() {
             *pixel = [red[at] as u8, green[at] as u8, blue[at] as u8, 255];
         }
+    }
+}
+
+pub(crate) type Sums = [i32; 8];
+
+impl Total for Sums {
+    type Lane = Short;
+
+    #[inline(always)]
+    fn of([a, b]: [Short; 2], by: [i16; 2]) -> Self {
+        let by = by.map(i32::from);
+        array::from_fn(|at| (i32::from(a[at]) * by[0]).wrapping_add(i32::from(b[at]) * by[1]))
+    }
+
+    #[inline(always)]
+    fn plus(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].wrapping_add(other[at]))
+    }
+
+    #[inline(always)]
+    fn minus(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].wrapping_sub(other[at]))
+    }
+
+    #[inline(always)]
+    fn more(self, by: i32) -> Self {
+        self.map(|value| value.wrapping_add(by))
+    }
+
+    #[inline(always)]
+    fn right(self, shift: u32) -> Short {
+        self.map(|value| (value >> shift).clamp(i16::MIN.into(), i16::MAX.into()) as i16)
     }
 }
 

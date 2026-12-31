@@ -17,6 +17,7 @@ pub(crate) mod layout;
 pub(crate) mod nal;
 pub(crate) mod pack;
 pub(crate) mod picture;
+pub(crate) mod pool;
 pub(crate) mod sample;
 pub(crate) mod weigh;
 pub(crate) mod window;

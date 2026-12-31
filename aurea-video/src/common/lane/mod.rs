@@ -19,14 +19,14 @@ use core::array;
 
 /// Values of 16 bits, enough for the transforms of 8-bit samples.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-pub(crate) use aarch64::{Short, four};
+pub(crate) use aarch64::{Short, Sums, four};
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     all(target_arch = "aarch64", target_feature = "neon")
 )))]
-pub(crate) use plain::{Short, four};
+pub(crate) use plain::{Short, Sums, four};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-pub(crate) use x86::{Short, four};
+pub(crate) use x86::{Short, Sums, four};
 
 /// One of four values that was read, by where its part of the range is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -151,6 +151,23 @@ pub(crate) trait Samples: Lane {
 
     /// Pixels of red, green and blue, from 0 to 255.
     fn rgba(colors: [Self; 3], pixels: &mut [[u8; 4]; 8]);
+}
+
+/// Eight sums of 32 bits.
+pub(crate) trait Total: Copy {
+    type Lane: Samples;
+
+    /// The sums of both times their factors.
+    fn of(lanes: [Self::Lane; 2], by: [i16; 2]) -> Self;
+
+    fn plus(self, other: Self) -> Self;
+
+    fn minus(self, other: Self) -> Self;
+
+    fn more(self, by: i32) -> Self;
+
+    /// Without the lowest `shift` bits, rounded down. Those that do not fit are the last that do.
+    fn right(self, shift: u32) -> Self::Lane;
 }
 
 /// `value` without the lowest `shift` bits, rounded.
@@ -306,6 +323,23 @@ mod tests {
         })
     }
 
+    /// What sums of `T` give on the same values.
+    fn sums<T: Total>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 3] {
+        let [a, b, c, d] = samples.map(|samples| T::Lane::load(&samples));
+        let first = T::of([a, b], [by[0], by[1]]);
+        let second = T::of([c, d], [by[2], by[3]]);
+        let done = [
+            first.plus(second).more(77).right(7),
+            first.minus(second).right(12),
+            second.right(16),
+        ];
+        done.map(|lane| {
+            let mut out = [0; 8];
+            lane.store(&mut out);
+            out
+        })
+    }
+
     /// What the steps on samples give on the same ones.
     fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 39] {
         let [a, b, c, d] = samples.map(|samples| T::load(&samples));
@@ -430,6 +464,7 @@ mod tests {
             let by = array::from_fn(|_| (next() << 3).cast_signed() / 2);
             let want = sample_steps::<plain::Short>(samples, by);
             assert_eq!(sample_steps::<Short>(samples, by), want);
+            assert_eq!(sums::<Sums>(samples, by), sums::<plain::Sums>(samples, by));
         }
     }
 

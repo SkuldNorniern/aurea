@@ -103,6 +103,11 @@ impl<'a> Arithmetic<'a> {
         Ok(value)
     }
 
+    /// Makes the next even values bits of the stream.
+    pub(crate) const fn align(&mut self) {
+        self.range = 256;
+    }
+
     /// Whether the slice, or this part of it, ends.
     pub(crate) fn end(&mut self) -> bool {
         if self.spare < 8 {

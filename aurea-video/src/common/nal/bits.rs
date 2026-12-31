@@ -75,7 +75,16 @@ pub(crate) struct Bits<'a> {
     end: usize,
 }
 
-impl Bits<'_> {
+impl<'a> Bits<'a> {
+    /// All bits of some bytes.
+    pub(crate) const fn over(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            end: 8 * bytes.len(),
+        }
+    }
+
     /// The next 32, without passing them.
     #[inline(always)]
     pub(crate) fn peek(&self) -> u32 {

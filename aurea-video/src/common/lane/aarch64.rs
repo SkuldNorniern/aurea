@@ -2,7 +2,7 @@
 
 use core::arch::aarch64::*;
 
-use super::{Found, Lane, Samples};
+use super::{Found, Lane, Samples, Total};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Short(int16x8_t);
@@ -370,6 +370,50 @@ impl Samples for Short {
                 pixels.as_mut_ptr().cast(),
                 uint8x8x4_t(red, green, blue, vdup_n_u8(255)),
             );
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sums(int32x4_t, int32x4_t);
+
+impl Total for Sums {
+    type Lane = Short;
+
+    #[inline(always)]
+    fn of([a, b]: [Short; 2], by: [i16; 2]) -> Self {
+        let (low, high) = products(a, by[0].into(), b, by[1].into());
+        Self(low, high)
+    }
+
+    #[inline(always)]
+    fn plus(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        unsafe { Self(vaddq_s32(self.0, other.0), vaddq_s32(self.1, other.1)) }
+    }
+
+    #[inline(always)]
+    fn minus(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        unsafe { Self(vsubq_s32(self.0, other.0), vsubq_s32(self.1, other.1)) }
+    }
+
+    #[inline(always)]
+    fn more(self, by: i32) -> Self {
+        // SAFETY: NEON is part of the target.
+        let by = unsafe { vdupq_n_s32(by) };
+        self.plus(Self(by, by))
+    }
+
+    #[inline(always)]
+    fn right(self, shift: u32) -> Short {
+        // SAFETY: NEON is part of the target. A shift to the left by less than 0 is one to the right.
+        unsafe {
+            let shift = vdupq_n_s32(-(shift as i32));
+            Short(vcombine_s16(
+                vqmovn_s32(vshlq_s32(self.0, shift)),
+                vqmovn_s32(vshlq_s32(self.1, shift)),
+            ))
         }
     }
 }

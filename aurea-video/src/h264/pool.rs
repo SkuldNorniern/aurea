@@ -7,17 +7,14 @@ use super::levels::Queue;
 use super::picture::{Kept, Motion, motion};
 use super::sets::Sequence;
 use crate::Error;
-use crate::common::layout::Layout;
-use crate::common::sample::{Picture, Sample};
+use crate::common::pool;
+use crate::common::sample::Sample;
 use crate::frame::Planes;
-
-/// How much is kept that nobody has.
-const SPARES: usize = 3;
 
 /// Everything of the pictures so far, which are all alike.
 #[derive(Default)]
 pub(super) struct Pool {
-    pictures: Vec<Picture>,
+    pictures: pool::Pool,
     motions: Vec<Arc<Vec<Motion>>>,
     queues: Vec<Queue>,
 }
@@ -30,16 +27,11 @@ impl Pool {
     /// Remembers a picture, to take its memory when it is free.
     pub(super) fn add(&mut self, kept: &Kept) {
         let mut spares = 0;
-        self.pictures.retain(|picture| {
-            spares += usize::from(picture.is_free());
-            spares <= SPARES
-        });
-        let mut spares = 0;
         self.motions.retain(|motion| {
             spares += usize::from(Arc::strong_count(motion) == 1);
-            spares <= SPARES
+            spares <= pool::Pool::SPARES
         });
-        self.pictures.push(kept.picture.clone());
+        self.pictures.add(&kept.picture);
         self.motions.push(Arc::clone(&kept.motion));
     }
 
@@ -55,14 +47,9 @@ impl Pool {
 
     /// Samples for a picture of `sequence`, with any values.
     pub(super) fn planes<S: Sample>(&mut self, sequence: &Sequence) -> Result<Planes<S>, Error> {
-        for at in (0..self.pictures.len()).rev() {
-            match S::free(self.pictures.swap_remove(at)) {
-                Ok(planes) => return Ok(planes),
-                Err(picture) => self.pictures.push(picture),
-            }
-        }
         let size = (16 * sequence.columns, 16 * sequence.rows);
-        Layout::planes(sequence.chroma, sequence.depth, size)
+        let (chroma, depth) = (sequence.chroma, sequence.depth);
+        self.pictures.planes(chroma, depth, size)
     }
 
     /// Motion of so many macroblocks, of any kind.

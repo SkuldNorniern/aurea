@@ -2,7 +2,7 @@
 
 use core::arch::x86_64::*;
 
-use super::{Found, Lane, Samples};
+use super::{Found, Lane, Samples, Total};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Short(__m128i);
@@ -417,6 +417,60 @@ impl Samples for Short {
             _mm_storeu_si128(low.as_mut_ptr().cast(), pixels);
             let pixels = _mm_unpackhi_epi16(first, second);
             _mm_storeu_si128(high.as_mut_ptr().cast(), pixels);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sums(__m128i, __m128i);
+
+impl Total for Sums {
+    type Lane = Short;
+
+    #[inline(always)]
+    fn of([a, b]: [Short; 2], by: [i16; 2]) -> Self {
+        let (low, high) = products(a, b, factors(by[0].into(), by[1].into()));
+        Self(low, high)
+    }
+
+    #[inline(always)]
+    fn plus(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            Self(
+                _mm_add_epi32(self.0, other.0),
+                _mm_add_epi32(self.1, other.1),
+            )
+        }
+    }
+
+    #[inline(always)]
+    fn minus(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            Self(
+                _mm_sub_epi32(self.0, other.0),
+                _mm_sub_epi32(self.1, other.1),
+            )
+        }
+    }
+
+    #[inline(always)]
+    fn more(self, by: i32) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        let by = unsafe { _mm_set1_epi32(by) };
+        self.plus(Self(by, by))
+    }
+
+    #[inline(always)]
+    fn right(self, shift: u32) -> Short {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let shift = _mm_cvtsi32_si128(shift as i32);
+            Short(_mm_packs_epi32(
+                _mm_sra_epi32(self.0, shift),
+                _mm_sra_epi32(self.1, shift),
+            ))
         }
     }
 }

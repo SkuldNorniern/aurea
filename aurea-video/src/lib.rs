@@ -27,6 +27,7 @@ mod frame;
 #[cfg(feature = "zengpu")]
 pub mod gpu;
 pub mod h264;
+pub mod h265;
 mod rgba;
 pub mod vp8;
 pub mod vp9;
