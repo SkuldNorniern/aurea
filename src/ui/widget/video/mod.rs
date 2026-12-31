@@ -213,11 +213,11 @@ impl Drop for Handle {
 /// A video. It reads:
 ///
 /// - WebM files with VP8, VP9 or AV1 video.
-/// - MP4 files with H.264, VP9 or AV1 video.
+/// - MP4 files with H.264, H.265, VP9 or AV1 video.
 /// - Those as a stream, from a [`MediaSource`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
-/// With the `zengpu` feature the GPU decodes all but VP8, progressive, in 8 bits and for VP9 and AV1
+/// With the `zengpu` feature the GPU decodes all but VP8 and H.265, progressive, in 8 bits and for VP9 and AV1
 /// in 10. The rest is decoded in software, in any depth. HDR is tone mapped.
 ///
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture

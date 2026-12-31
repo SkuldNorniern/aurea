@@ -13,7 +13,7 @@ use crate::image::limit_error;
 use crate::render::YuvImage;
 use crate::{AureaError, AureaResult};
 
-/// Pictures held back for one that shows before them. H.264 needs no more.
+/// Pictures held back for one that shows before them. H.264 and H.265 need no more.
 const HELD: usize = 16;
 /// The largest picture decoded in software, twice an 8K one.
 const MAX_PIXELS: u64 = 1 << 26;
@@ -68,6 +68,7 @@ impl Frames for Given {
 
 /// A decoder for the stream that starts with `packet`.
 fn open(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Decoder> {
+    let transfer = YuvTransfer::from_code(packet.transfer);
     let decoder = match packet.codec {
         // no GPU decodes it
         Codec::Vp8 => return Ok(Decoder::vp8(MAX_PIXELS)),
@@ -77,9 +78,12 @@ fn open(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Decoder> {
             let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
             Decoder::h264(MAX_PIXELS, &sets)
         }
+        Codec::H265(config) => {
+            let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
+            return Ok(Decoder::h265(MAX_PIXELS, &sets).transfer(transfer));
+        }
         _ => return Err(AureaError::CodecUnsupported("video")),
     };
-    let transfer = YuvTransfer::from_code(packet.transfer);
     Ok(gpu.give(decoder.transfer(transfer)))
 }
 
@@ -92,6 +96,7 @@ fn decode_error(error: DecodeError, codec: &Codec) -> AureaError {
             Codec::Vp9 => "VP9 video",
             Codec::Av1(_) => "AV1 video",
             Codec::H264(_) => "H.264 video",
+            Codec::H265(_) => "H.265 video",
             _ => "video",
         }),
         _ => AureaError::ElementOperationFailed,
@@ -110,7 +115,7 @@ impl Open {
     /// The picture of `packet`, `None` when it shows none.
     fn decode(&mut self, packet: &[u8]) -> AureaResult<Option<YuvImage>> {
         let decoded = match &self.codec {
-            Codec::H264(config) => {
+            Codec::H264(config) | Codec::H265(config) => {
                 let units: Vec<&[u8]> = config.units(packet).collect();
                 self.decoder.decode(&units)
             }
@@ -341,6 +346,7 @@ mod tests {
     const VP9: &[u8] = include_bytes!("../../../../aurea-video/tests/vp9.webm");
     const AV1: &[u8] = include_bytes!("../../../../aurea-video/tests/av1.webm");
     const H264: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.mp4");
+    const H265: &[u8] = include_bytes!("../../../../aurea-video/tests/h265.mp4");
 
     fn rgba(frame: &VideoFrame) -> AureaResult<Image> {
         match &frame.picture {
@@ -404,7 +410,7 @@ mod tests {
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        for file in [VP8, VP9, AV1, H264] {
+        for file in [VP8, VP9, AV1, H264, H265] {
             seeks_as_it_plays(&mut in_software(file)?)?;
         }
         Ok(())
