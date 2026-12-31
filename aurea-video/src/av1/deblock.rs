@@ -138,11 +138,16 @@ impl Edges<'_> {
                 return;
             }
             let mut edges = [None; 2];
-            for (at, next) in next.iter_mut().enumerate() {
-                if *next == column {
-                    let place = (column, rows.start + at);
-                    edges[at] = self.edge(place, Way::Across);
-                    *next += self.transforms.at(place.0, place.1).columns();
+            if next[0] == next[1] && self.run((column, rows.start), Way::Across) > 1 {
+                edges = [self.edge((column, rows.start), Way::Across); 2];
+                next = [column + self.transforms.at(column, rows.start).columns(); 2];
+            } else {
+                for (at, next) in next.iter_mut().enumerate() {
+                    if *next == column {
+                        let place = (column, rows.start + at);
+                        edges[at] = self.edge(place, Way::Across);
+                        *next += self.transforms.at(place.0, place.1).columns();
+                    }
                 }
             }
             self.filter_two(
@@ -156,14 +161,55 @@ impl Edges<'_> {
 
     /// Filters the horizontal edges above a row of units.
     fn filter_row(&self, plane: &mut Rows<'_>, row: usize, columns: usize) {
-        for column in (0..columns).step_by(2) {
-            let places = [(column, row), (column + 1, row)];
-            let edge = |place: (usize, usize)| {
-                let is_inside = place.0 < columns;
-                is_inside.then(|| self.edge(place, Way::Down)).flatten()
+        // one that may go with the next
+        let mut last: Option<(usize, Edge)> = None;
+        let mut column = 0;
+        while column < columns {
+            let end = column + self.run((column, row), Way::Down);
+            let Some(edge) = self.edge((column, row), Way::Down) else {
+                column = end;
+                continue;
             };
-            self.filter_two(plane, Way::Down, places, places.map(edge));
+            for column in column..end.min(columns) {
+                let Some((first, before)) = last.take() else {
+                    last = Some((column, edge));
+                    continue;
+                };
+                let places = [(first, row), (column, row)];
+                if first + 1 == column && before.reach == edge.reach {
+                    self.filter_two(plane, Way::Down, places, [Some(before), Some(edge)]);
+                    continue;
+                }
+                self.filter_two(plane, Way::Down, places, [Some(before), None]);
+                last = Some((column, edge));
+            }
+            column = end;
         }
+        if let Some((first, edge)) = last {
+            let places = [(first, row); 2];
+            self.filter_two(plane, Way::Down, places, [Some(edge), None]);
+        }
+    }
+
+    /// How many units from one on have the same edge: as long as both transforms at it go on. A
+    /// transform that starts further up goes on to its own end.
+    fn run(&self, (column, row): (usize, usize), way: Way) -> usize {
+        let own = self.transforms.at(column, row);
+        let (at, len, before) = match way {
+            Way::Across => (row, own.rows(), (column.wrapping_sub(1), row)),
+            Way::Down => (column, own.columns(), (column, row.wrapping_sub(1))),
+        };
+        let left = |len: usize| len - at % len;
+        let is_inner = way == Way::Down && !row.is_multiple_of(own.rows());
+        if is_inner || before.0 == usize::MAX || before.1 == usize::MAX {
+            return left(len);
+        }
+        let other = self.transforms.at(before.0, before.1);
+        let other = match way {
+            Way::Across => other.rows(),
+            Way::Down => other.columns(),
+        };
+        left(len).min(left(other))
     }
 
     /// Filters two edges in a line, at once when they are alike.
