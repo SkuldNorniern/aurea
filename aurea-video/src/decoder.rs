@@ -36,7 +36,7 @@ enum Format {
 enum Software {
     Vp8(vp8::Decoder),
     Vp9(vp9::Decoder),
-    Av1(av1::Decoder),
+    Av1(Box<av1::Decoder>),
     H264(Box<h264::Decoder>),
     H265(Box<h265::Decoder>),
 }
@@ -256,7 +256,7 @@ impl Decoder {
             Format::Av1 { header } => {
                 let mut decoder = av1::Decoder::new(self.max_pixels);
                 decoder.decode(header)?;
-                Software::Av1(decoder)
+                Software::Av1(Box::new(decoder))
             }
             Format::H264 { sets } => {
                 let sets: Vec<&[u8]> = sets.iter().map(Vec::as_slice).collect();
