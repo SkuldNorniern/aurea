@@ -402,7 +402,9 @@ impl Reader<'_> {
 /// Whether `codecs` has one that few graphics cards decode, so another is better when there is one.
 #[cfg(feature = "std")]
 pub(crate) fn is_rare(codecs: &str) -> bool {
-    codecs.contains("av01")
+    ["av01", "hvc1", "hev1"]
+        .iter()
+        .any(|name| codecs.contains(name))
 }
 
 /// Whether all of `codecs`, as in a MIME type, have a decoder.
@@ -417,13 +419,26 @@ pub(crate) fn is_playable(codecs: &str) -> bool {
                 .nth(1)
                 .is_none_or(|bits| bits == "08" || bits == "10")
     }
+    /// H.265 with its profile, of which those for screens and layers have no decoder:
+    /// `hvc1.2.4.L120.B0`.
+    fn is_h265(codec: &str) -> bool {
+        let mut fields = codec.split('.');
+        let is_named = matches!(fields.next(), Some("hvc1" | "hev1"));
+        is_named
+            && fields
+                .next()
+                .is_none_or(|profile| matches!(profile, "1" | "2" | "3" | "4"))
+    }
     // subtitles are no reason to leave out the rest
     const KNOWN: [&str; 10] = [
         "avc1", "avc3", "vp09", "vp9", "mp4a", "opus", "Opus", "vorbis", "wvtt", "stpp",
     ];
     let mut codecs = codecs.split(',').map(str::trim);
     codecs.all(|codec| {
-        codec.is_empty() || is_av1(codec) || KNOWN.iter().any(|known| codec.starts_with(known))
+        codec.is_empty()
+            || is_av1(codec)
+            || is_h265(codec)
+            || KNOWN.iter().any(|known| codec.starts_with(known))
     })
 }
 
@@ -550,6 +565,13 @@ mod tests {
         assert!(is_playable("av01.0.04M.10"));
         assert!(!is_playable("av01.2.04M.12"));
         assert!(!is_playable("av01.1.04M.08"));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn h265_is_played_but_for_screens() {
+        assert!(is_playable("hvc1.2.4.L120.B0,mp4a.40.2"));
+        assert!(!is_playable("hev1.9.4.L120.B0"));
     }
 
     #[test]

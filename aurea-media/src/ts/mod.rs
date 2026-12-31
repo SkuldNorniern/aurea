@@ -1,4 +1,4 @@
-//! MPEG transport streams, as HLS has them: a program with H.264 video, and AAC or MP3 sound.
+//! MPEG transport streams, as HLS has them: a program with H.264 or H.265 video, and AAC or MP3 sound.
 
 mod packed;
 mod sound;
@@ -8,6 +8,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::Error;
+use crate::nal::Format;
 use crate::stream::{Found, Step};
 
 pub(crate) use packed::Packed;
@@ -180,7 +181,7 @@ impl Stream {
         // it comes again and again
         let is_known = |(pid, kind): &(u16, u8)| {
             self.follow.iter().any(|follow| {
-                follow.pid == *pid && matches!(follow.kind, Kind::Video(_)) == (*kind == VIDEO)
+                follow.pid == *pid && matches!(follow.kind, Kind::Video(_)) == is_video(*kind)
             })
         };
         if tracks.iter().all(is_known) && tracks.len() == self.follow.len() {
@@ -196,9 +197,14 @@ impl Stream {
 }
 
 /// The types of the tracks that are read.
-const VIDEO: u8 = 0x1B;
+const H264: u8 = 0x1B;
+const H265: u8 = 0x24;
 const AAC: u8 = 0x0F;
 const MP3: [u8; 2] = [0x03, 0x04];
+
+const fn is_video(kind: u8) -> bool {
+    matches!(kind, H264 | H265)
+}
 
 /// The entries of a section, without its start and its checksum. `None` while it is cut.
 fn body(section: &[u8]) -> Option<&[u8]> {
@@ -219,8 +225,8 @@ fn tracks(table: &[u8]) -> Vec<(u16, u8)> {
     let mut rest = table.get(4 + length(*high, *low)..).unwrap_or(&[]);
     while let [kind, pid_high, pid_low, high, low, ..] = rest {
         let pid = u16::from(pid_high & 0x1F) << 8 | u16::from(*pid_low);
-        let is_read = *kind == VIDEO || *kind == AAC || MP3.contains(kind);
-        let is_first = |other: &(u16, u8)| (other.1 == VIDEO) != (*kind == VIDEO);
+        let is_read = is_video(*kind) || *kind == AAC || MP3.contains(kind);
+        let is_first = |other: &(u16, u8)| is_video(other.1) != is_video(*kind);
         if is_read && found.iter().all(is_first) {
             found.push((pid, *kind));
         }
@@ -232,7 +238,8 @@ fn tracks(table: &[u8]) -> Vec<(u16, u8)> {
 impl Follow {
     fn new((pid, kind): (u16, u8)) -> Self {
         let kind = match kind {
-            VIDEO => Kind::Video(Video::default()),
+            H264 => Kind::Video(Video::new(Format::H264)),
+            H265 => Kind::Video(Video::new(Format::H265)),
             AAC => Kind::Sound(Sound::new(Cut::Aac)),
             _ => Kind::Sound(Sound::new(Cut::Mp3)),
         };

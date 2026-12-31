@@ -1,72 +1,29 @@
-//! The size of the pictures, from a sequence parameter set.
+//! The units of H.264.
 
-use alloc::vec::Vec;
+use super::Unit;
+use super::bits::Bits;
 
-/// The bits of a unit, without the bytes that keep it from looking like a mark. After the last
-/// one they are 0.
-struct Bits {
-    bytes: Vec<u8>,
-    at: usize,
-    is_damaged: bool,
+/// What the unit `unit` is.
+pub(super) fn kind(unit: &[u8]) -> Unit {
+    let Some(first) = unit.first() else {
+        return Unit::Nothing;
+    };
+    match first & 0x1F {
+        kind @ 1..=5 => Unit::Slice {
+            // the number of its first block is 0
+            is_first: unit.get(1).is_some_and(|byte| byte & 0x80 != 0),
+            is_key: kind == 5,
+        },
+        6 => Unit::Before,
+        7 => Unit::Sequence,
+        8 => Unit::Picture,
+        9 => Unit::Mark,
+        12 => Unit::Nothing,
+        _ => Unit::After,
+    }
 }
 
 impl Bits {
-    fn new(unit: &[u8]) -> Self {
-        let mut bytes = Vec::with_capacity(unit.len());
-        let mut zeros = 0;
-        for &byte in unit {
-            if zeros >= 2 && byte == 3 {
-                zeros = 0;
-                continue;
-            }
-            zeros = if byte == 0 { zeros + 1 } else { 0 };
-            bytes.push(byte);
-        }
-        Self {
-            bytes,
-            at: 0,
-            is_damaged: false,
-        }
-    }
-
-    fn bit(&mut self) -> bool {
-        let byte = self.bytes.get(self.at / 8);
-        self.is_damaged |= byte.is_none();
-        let bit = byte.is_some_and(|byte| byte >> (7 - self.at % 8) & 1 == 1);
-        self.at += 1;
-        bit
-    }
-
-    /// A number that takes more bits the larger it is.
-    fn number(&mut self) -> u32 {
-        let mut zeros = 0;
-        while zeros < 32 && !self.bit() {
-            zeros += 1;
-        }
-        if zeros == 32 {
-            self.is_damaged = true;
-            return 0;
-        }
-        let first = 1_u32 << zeros;
-        first - 1 + (0..zeros).fold(0, |rest, _| rest << 1 | u32::from(self.bit()))
-    }
-
-    /// As [`number`](Self::number), for those that can be negative.
-    fn signed(&mut self) -> i64 {
-        let number = i64::from(self.number());
-        if number % 2 == 0 {
-            -number / 2
-        } else {
-            number / 2 + 1
-        }
-    }
-
-    fn skip_numbers(&mut self, count: u32) {
-        for _ in 0..count {
-            self.number();
-        }
-    }
-
     /// Passes over a table of `count` weights.
     fn skip_weights(&mut self, count: u32) {
         let (mut last, mut next) = (8, 8);
@@ -118,7 +75,7 @@ impl Bits {
 }
 
 /// Width and height of the pictures of the sequence parameter set `set`.
-pub(super) fn read(set: &[u8]) -> Option<(u32, u32)> {
+pub(super) fn size(set: &[u8]) -> Option<(u32, u32)> {
     let mut bits = Bits::new(set.get(1..)?);
     let profile = *bits.bytes.first()?;
     // the profile, what it is limited to, and the level
@@ -138,12 +95,5 @@ pub(super) fn read(set: &[u8]) -> Option<(u32, u32)> {
     bits.bit();
     let across = if matches!(chroma, 1 | 2) { 2 } else { 1 };
     let down = if chroma == 1 { 2 * fields } else { fields };
-    let (mut sides, mut ends) = (0, 0);
-    if bits.bit() {
-        sides = bits.number().saturating_add(bits.number());
-        ends = bits.number().saturating_add(bits.number());
-    }
-    let width = width.checked_sub(sides.saturating_mul(across))?;
-    let height = height.checked_sub(ends.saturating_mul(down))?;
-    (!bits.is_damaged).then_some((width, height))
+    bits.cut((width, height), (across, down))
 }

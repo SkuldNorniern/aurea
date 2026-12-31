@@ -1,4 +1,4 @@
-//! H.264 with marks between its units.
+//! H.264 and H.265 with marks between their units.
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
@@ -6,18 +6,9 @@ use core::mem::take;
 use core::time::Duration;
 
 use super::MAX_PART;
-use crate::h264::Config;
+use crate::nal::{self, Config, Unit};
 use crate::stream::{Format, Found, Piece};
-use crate::{Codec, Error, Track, UNTOLD};
-
-/// The types of the units that matter here.
-const SLICE: u8 = 1;
-const KEY: u8 = 5;
-const EXTRA: u8 = 6;
-const SEQUENCE: u8 = 7;
-const PICTURE: u8 = 8;
-const MARK: u8 = 9;
-const FILLER: u8 = 12;
+use crate::{Error, Track, UNTOLD};
 
 /// When a picture is decoded and shown.
 #[derive(Clone, Copy, Debug)]
@@ -27,8 +18,9 @@ pub(super) struct Times {
 }
 
 /// Puts the pictures together. One can start and end anywhere in the parts that come.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Video {
+    format: nal::Format,
     config: Option<Config>,
     /// The unit that is not whole yet, after its mark.
     rest: Vec<u8>,
@@ -50,6 +42,7 @@ pub(super) struct Video {
 #[derive(Debug, Default)]
 struct Picture {
     times: Option<Times>,
+    videos: Vec<Vec<u8>>,
     sequences: Vec<Vec<u8>>,
     pictures: Vec<Vec<u8>>,
     data: Vec<u8>,
@@ -58,6 +51,21 @@ struct Picture {
 }
 
 impl Video {
+    pub(super) fn new(format: nal::Format) -> Self {
+        Self {
+            format,
+            config: None,
+            rest: Vec::new(),
+            is_unit: false,
+            seen: 0,
+            at: 0,
+            stamps: VecDeque::new(),
+            last: None,
+            step: 0,
+            picture: Picture::default(),
+        }
+    }
+
     /// Reads on in `data`. `times` are those of the first picture that starts in it.
     pub(super) fn read(
         &mut self,
@@ -115,14 +123,16 @@ impl Video {
     ) -> Result<(), Error> {
         let zeros = unit.iter().rev().take_while(|byte| **byte == 0).count();
         let unit = &unit[..unit.len() - zeros];
-        let Some(first) = unit.first().filter(|_| self.is_unit) else {
+        if !self.is_unit || unit.is_empty() {
             return Ok(());
-        };
-        let kind = first & 0x1F;
-        let is_slice = (SLICE..=KEY).contains(&kind);
-        // the number of its first block is 0
-        let is_top = is_slice && unit.get(1).is_some_and(|byte| byte & 0x80 != 0);
-        let is_before = matches!(kind, EXTRA | SEQUENCE | PICTURE | MARK);
+        }
+        let kind = self.format.kind(unit);
+        let is_slice = matches!(kind, Unit::Slice { .. });
+        let is_top = matches!(kind, Unit::Slice { is_first: true, .. });
+        let is_before = matches!(
+            kind,
+            Unit::Video | Unit::Sequence | Unit::Picture | Unit::Before | Unit::Mark
+        );
         if self.picture.has_slice && (is_top || is_before) {
             self.end_picture(found);
         }
@@ -161,14 +171,16 @@ impl Video {
     fn end_picture(&mut self, found: &mut VecDeque<Found>) {
         let mut picture = take(&mut self.picture);
         if !picture.sequences.is_empty() && !picture.pictures.is_empty() {
-            let mut sets = picture.sequences;
+            let size = self.format.size(&picture.sequences[0]);
+            let mut sets = picture.videos;
+            sets.append(&mut picture.sequences);
             sets.append(&mut picture.pictures);
             let config = Config::of_units(sets);
             if self.config.as_ref() != Some(&config) {
                 self.config = Some(config.clone());
                 let format = Format {
-                    size: config.size().unwrap_or_default(),
-                    codec: Codec::H264(config),
+                    size: size.unwrap_or_default(),
+                    codec: self.format.codec(config),
                     quarter_turns: 0,
                     transfer: UNTOLD,
                 };
@@ -193,13 +205,14 @@ impl Video {
 }
 
 impl Picture {
-    fn add(&mut self, kind: u8, unit: &[u8]) -> Result<(), Error> {
+    fn add(&mut self, kind: Unit, unit: &[u8]) -> Result<(), Error> {
         match kind {
-            SEQUENCE => self.sequences.push(unit.to_vec()),
-            PICTURE => self.pictures.push(unit.to_vec()),
-            MARK | FILLER => {}
-            _ => {
-                self.is_key |= kind == KEY;
+            Unit::Video => self.videos.push(unit.to_vec()),
+            Unit::Sequence => self.sequences.push(unit.to_vec()),
+            Unit::Picture => self.pictures.push(unit.to_vec()),
+            Unit::Mark | Unit::Nothing => {}
+            Unit::Slice { .. } | Unit::Before | Unit::After => {
+                self.is_key |= matches!(kind, Unit::Slice { is_key: true, .. });
                 let len = u32::try_from(unit.len()).map_err(|_| Error::TooLarge)?;
                 let data = &mut self.data;
                 if data.len() + unit.len() > MAX_PART {
@@ -234,7 +247,7 @@ mod tests {
 
     /// The times and the slices of the pictures in `parts`.
     fn pictures(parts: &[(Option<i64>, &[u8])]) -> Vec<(i64, usize)> {
-        let mut video = Video::default();
+        let mut video = Video::new(nal::Format::H264);
         let mut found = VecDeque::new();
         for (time, part) in parts {
             let times = time.map(|time| Times {

@@ -3,8 +3,9 @@
 use super::Size;
 use super::boxes::{Boxes, find, find_in, u16_at};
 use super::seal::plain_name;
+use crate::nal::Config;
 use crate::subtitles::Format::{self, Mp4Text, Mp4WebVtt, Ttml};
-use crate::{Codec, Error, Track, av1, h264};
+use crate::{Codec, Error, Track, av1};
 
 /// The codec and size of a track, `None` when it is not a `wanted` one in a codec read here.
 pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>, Error> {
@@ -14,6 +15,7 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
     for (name, data) in Boxes(kinds.get(8..).unwrap_or(&[])) {
         match (wanted, &plain_name(name, data, wanted)) {
             (Track::Video, b"avc1" | b"avc3") => return read_h264(data).map(Some),
+            (Track::Video, b"hvc1" | b"hev1") => return read_h265(data).map(Some),
             (Track::Video, b"vp09") => return Ok(Some((Codec::Vp9, picture_size(data)))),
             (Track::Video, b"av01") => return read_av1(data).map(Some),
             (Track::Sound, b"mp4a") => {
@@ -51,7 +53,14 @@ const fn text(format: Format) -> (Codec, Size) {
 fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
     let inner = inner_boxes(data, Track::Video)?;
     let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
-    let codec = Codec::H264(h264::Config::read(record)?);
+    let codec = Codec::H264(Config::read_h264(record)?);
+    Ok((codec, picture_size(data)))
+}
+
+fn read_h265(data: &[u8]) -> Result<(Codec, Size), Error> {
+    let inner = inner_boxes(data, Track::Video)?;
+    let record = find(inner, b"hvcC").ok_or(Error::Damaged)?;
+    let codec = Codec::H265(Config::read_h265(record)?);
     Ok((codec, picture_size(data)))
 }
 

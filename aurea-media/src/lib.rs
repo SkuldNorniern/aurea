@@ -18,12 +18,12 @@ extern crate std;
 mod av1;
 mod clock;
 pub mod flac;
-pub mod h264;
 pub mod hls;
 #[cfg(feature = "std")]
 mod load;
 pub mod mp3;
 pub mod mp4;
+pub mod nal;
 pub mod ogg;
 pub mod pcm;
 mod seal;
@@ -78,8 +78,10 @@ pub enum Codec {
     Vp9,
     /// AV1 video, with the units that go before its first packet. There may be none.
     Av1(Vec<u8>),
-    /// H.264 video, its units cut out by the [`Config`](h264::Config).
-    H264(h264::Config),
+    /// H.264 video, its units cut out by the [`Config`](nal::Config).
+    H264(nal::Config),
+    /// H.265 video, its units cut out by the [`Config`](nal::Config).
+    H265(nal::Config),
     /// AAC sound, with the `AudioSpecificConfig` its decoder needs.
     Aac(Vec<u8>),
     /// MP3 sound.
