@@ -53,7 +53,6 @@ impl Current {
     fn cell(&self, filter: [i8; 4]) -> Cell {
         let inter = &self.inter;
         Cell {
-            known: true,
             block: self.block,
             skip: self.skip,
             copied: self.copied,
@@ -62,7 +61,6 @@ impl Current {
             luma_mode: self.modes[0],
             chroma_mode: self.modes[1],
             palettes: self.palettes,
-            transform: Transform::T4,
             filter,
             references: inter.references,
             vectors: inter.vectors,
@@ -92,9 +90,8 @@ impl Tile<'_> {
         let current = &mut current;
         self.palettes.keep(current);
         self.read_palette_maps(current);
-        let size = (block.columns(), block.rows());
         let cell = current.cell(self.filter);
-        self.frame.cells.fill((column, row), size, cell);
+        self.frame.cells.put((column, row), cell);
         self.read_transforms(current);
         if current.skip {
             self.clear_edges(current);
@@ -390,31 +387,20 @@ impl Tile<'_> {
                 current.transform = current.transform.split();
             }
         }
-        self.put_transform(
-            current.column,
-            current.row,
-            current.block,
-            current.transform,
-        );
-    }
-
-    fn put_transform(&mut self, column: usize, row: usize, block: Block, transform: Transform) {
+        let place = (current.column, current.row);
         let cells = &mut self.frame.cells;
-        for row in cells.below_mut(column, row).take(block.rows()) {
-            for cell in row.iter_mut().take(block.columns()) {
-                cell.transform = transform;
-            }
-        }
+        cells.put_transform(place, current.block, current.transform);
     }
 
     /// Reads how often the largest transform is cut.
     fn read_depth(&mut self, current: &Current, largest: Transform) -> usize {
         let [above, left] = self.neighbours(current);
+        let (cells, column, row) = (&self.frame.cells, current.column, current.row);
         let above = above.is_some_and(|cell| {
             let width = if cell.copied {
                 cell.block.across
             } else {
-                cell.transform.across
+                cells.transform(column, row - 1).across
             };
             width >= largest.across
         });
@@ -422,7 +408,7 @@ impl Tile<'_> {
             let height = if cell.copied {
                 cell.block.down
             } else {
-                cell.transform.down
+                cells.transform(column - 1, row).down
             };
             height >= largest.down
         });
@@ -462,7 +448,8 @@ impl Tile<'_> {
         };
         if !split {
             let block = Block::new(transform.across, transform.down);
-            self.put_transform(column, row, block, transform);
+            let cells = &mut self.frame.cells;
+            cells.put_transform((column, row), block, transform);
             return;
         }
         let smaller = transform.split();
@@ -490,7 +477,7 @@ impl Tile<'_> {
             if whole(cell, row > current.row) {
                 cell.block.across
             } else {
-                cell.transform.across
+                cells.transform(column, row - 1).across
             }
         };
         let left = if column == current.column && !current.left[0] {
@@ -500,7 +487,7 @@ impl Tile<'_> {
             if whole(cell, column > current.column) {
                 cell.block.down
             } else {
-                cell.transform.down
+                cells.transform(column - 1, row).down
             }
         };
         let largest = current.block.longest().min(LARGEST);

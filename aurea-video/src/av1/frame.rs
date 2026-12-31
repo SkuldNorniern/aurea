@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use super::Layout;
 use super::cdf::Statistics;
+use super::cells::{self, Cells};
 use super::header::{FrameHeader, SLOTS};
 use super::inter::field::{Path, field};
 use super::inter::{Scale, Source, Vector};
@@ -191,11 +192,9 @@ impl Settings {
     }
 }
 
-/// What a block leaves for those after it and for the filters, for each 4 by 4 samples.
+/// What a block leaves for those after it and for the filters.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Cell {
-    /// Whether its block was read.
-    pub(super) known: bool,
     pub(super) block: Block,
     pub(super) skip: bool,
     /// Whether it is copied from another frame, or elsewhere in its own.
@@ -207,7 +206,6 @@ pub(super) struct Cell {
     pub(super) chroma_mode: Mode,
     /// Colours of the palettes of luma and chroma, 0 without.
     pub(super) palettes: [u8; 2],
-    pub(super) transform: Transform,
     /// What is added to the loop filter's levels.
     pub(super) filter: [i8; 4],
     // as in `Inter`
@@ -238,7 +236,7 @@ pub(super) enum Unit {
 #[derive(Debug)]
 pub(super) struct Frame {
     pub(super) planes: Vec<Plane>,
-    pub(super) cells: Grid<Cell>,
+    pub(super) cells: Cells,
     /// Transform sizes of luma, then chroma, in units of 4 of their samples.
     pub(super) transforms: [Grid<Transform>; 2],
     /// Which strengths each 64 by 64 samples take, `None` if all of it was skipped.
@@ -249,7 +247,7 @@ pub(super) struct Frame {
 /// What one tile changes of a frame.
 #[derive(Debug)]
 pub(super) struct Share<'a> {
-    pub(super) cells: Window<'a, Cell>,
+    pub(super) cells: cells::Share<'a>,
     pub(super) transforms: [Window<'a, Transform>; 2],
     pub(super) directional: Window<'a, Option<u8>>,
     /// The restoration units it read, by plane and place. They do not end where tiles do.
@@ -267,8 +265,7 @@ impl Frame {
         let luma = tiles.windows(&mut luma.values, luma.columns, (2, 2));
         let shifts = (2 + chroma.0, 2 + chroma.1);
         let below = tiles.windows(&mut below.values, below.columns, shifts);
-        let cells = tiles.windows(&mut self.cells.values, self.cells.columns, (2, 2));
-        let grids = cells.zip(luma.zip(below));
+        let grids = self.cells.split(tiles).into_iter().zip(luma.zip(below));
         let directional = &mut self.directional;
         let directional = tiles.windows(&mut directional.values, directional.columns, (6, 6));
         let shares = grids.zip(directional);
@@ -283,7 +280,8 @@ impl Frame {
         (shares, &mut self.planes)
     }
 
-    pub(super) fn new(settings: &Settings) -> Result<Self, Error> {
+    /// Takes the memory of the cells `before`.
+    pub(super) fn new(settings: &Settings, before: Option<Cells>) -> Result<Self, Error> {
         /// Samples across the largest block.
         const LARGEST: usize = 128;
         let (columns, rows) = (settings.columns, settings.rows);
@@ -302,7 +300,7 @@ impl Frame {
         };
         Ok(Self {
             planes,
-            cells: Grid::new((columns, rows), Cell::default())?,
+            cells: Cells::new((columns, rows), before)?,
             transforms: [
                 Grid::new((columns, rows), Transform::T4)?,
                 Grid::new(chroma, Transform::T4)?,

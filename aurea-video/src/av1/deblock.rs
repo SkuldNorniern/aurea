@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::array;
 use core::ops::Range;
 
+use super::cells::Cells;
 use super::frame::{Cell, Frame, Settings};
 use super::sizes::Transform;
 use crate::Error;
@@ -71,7 +72,7 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Erro
 
 struct Edges<'a> {
     settings: &'a Settings,
-    cells: &'a Grid<Cell>,
+    cells: &'a Cells,
     transforms: &'a Grid<Transform>,
     plane: usize,
     shifts: (u8, u8),

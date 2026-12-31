@@ -1,13 +1,13 @@
 //! Vectors a block likely has, from those around it (7.10.2 of the specification).
 
 use super::super::block::Current;
+use super::super::cells::Share;
 use super::super::frame::{Cell, Settings};
 use super::super::header::{Global, Motion, PRECISION};
 use super::super::predict::signed_round;
 use super::super::sizes::Block;
 use super::super::tile::Tile;
 use super::vector::Vector;
-use crate::common::window::Window;
 
 /// The vectors for both references. Blocks with one use the first.
 type Pair = [Vector; 2];
@@ -101,7 +101,7 @@ impl Matches {
 
 struct Search<'a> {
     settings: &'a Settings,
-    cells: &'a Window<'a, Cell>,
+    cells: &'a Share<'a>,
     /// Where the tile starts and ends.
     columns: [usize; 2],
     rows: [usize; 2],
@@ -203,11 +203,16 @@ impl<'a> Search<'a> {
         };
     }
 
+    /// Whether a place is in the tile.
+    fn is_inside(&self, column: usize, row: usize) -> bool {
+        (self.columns[0]..self.columns[1]).contains(&column)
+            && (self.rows[0]..self.rows[1]).contains(&row)
+    }
+
     fn cell(&self, column: usize, row: usize) -> Option<&'a Cell> {
-        let inside = (self.columns[0]..self.columns[1]).contains(&column)
-            && (self.rows[0]..self.rows[1]).contains(&row);
         let cells = self.cells;
-        inside.then(|| cells.at(column, row))
+        let is_inside = self.is_inside(column, row);
+        is_inside.then(|| cells.known(column, row)).flatten()
     }
 
     /// Looks at the blocks `by` units above.
@@ -254,7 +259,7 @@ impl<'a> Search<'a> {
     fn scan_point(&mut self, column: usize) {
         let row = self.row.checked_sub(1);
         let cell = row.and_then(|row| self.cell(column, row));
-        if let Some(cell) = cell.filter(|cell| cell.known) {
+        if let Some(cell) = cell {
             self.matches.above |= self.add(cell, 4);
         }
     }
@@ -335,7 +340,9 @@ impl<'a> Search<'a> {
     /// Adds the vectors through a place, and gives them.
     fn add_path_at(&mut self, row: usize, column: usize) -> Option<Pair> {
         let (row, column) = (row | 1, column | 1);
-        self.cell(column, row)?;
+        if !self.is_inside(column, row) {
+            return None;
+        }
         let settings = self.settings;
         let path = settings.field.as_ref()?.at(column / 2, row / 2);
         let mut pair = Pair::default();

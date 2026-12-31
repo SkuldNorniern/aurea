@@ -9,6 +9,7 @@
 mod block;
 mod canvas;
 mod cdf;
+mod cells;
 mod copy;
 mod deblock;
 mod decoder;

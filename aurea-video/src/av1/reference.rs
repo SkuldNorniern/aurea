@@ -4,7 +4,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use super::cdf::Statistics;
-use super::frame::{Frame, Settings};
+use super::cells::Cells;
+use super::frame::Settings;
 use super::header::FrameHeader;
 use super::inter::field::{Path, paths};
 use super::sequence::Sequence;
@@ -30,18 +31,14 @@ impl Reference {
     /// Of a frame that is done. `statistics` are those at the end of the tile that is kept.
     pub(super) fn new(
         settings: Settings,
-        frame: Frame,
+        (cells, planes): (&Cells, Vec<Plane>),
         statistics: Option<Statistics>,
     ) -> Result<Self, Error> {
         let segments = &settings.header.segments;
         let map = if !segments.enabled {
             None
         } else if segments.told {
-            let segments = frame.cells.values.iter().map(|cell| cell.segment);
-            Some(Arc::new(Grid {
-                values: segments.collect(),
-                columns: frame.cells.columns,
-            }))
+            Some(Arc::new(cells.segments()))
         } else {
             settings.segments.clone()
         };
@@ -53,10 +50,10 @@ impl Reference {
             },
         );
         Ok(Self {
-            paths: paths(&frame.cells, &settings.header, settings.sequence.clock)?,
+            paths: paths(cells, &settings.header, settings.sequence.clock)?,
             sequence: settings.sequence,
             header: settings.header,
-            planes: Arc::new(frame.planes),
+            planes: Arc::new(planes),
             statistics,
             segments: map,
         })

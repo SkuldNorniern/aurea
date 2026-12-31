@@ -7,6 +7,7 @@ use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::mem::take;
 
 use super::cdf::Statistics;
+use super::cells::Cells;
 use super::frame::{Frame, Settings, Share};
 use super::header::{self, Header, Kind as FrameKind, SLOTS};
 use super::obu::{Kind, Layer, Units};
@@ -44,6 +45,8 @@ pub struct Decoder {
     kept: [Option<Arc<Reference>>; SLOTS],
     open: Option<Box<Open>>,
     shown: Option<Still>,
+    /// Those of the last frame, whose memory the next one takes.
+    cells: Option<Cells>,
 }
 
 /// A frame whose tiles are still coming.
@@ -74,6 +77,7 @@ impl Decoder {
             sequence: None,
             kept: [const { None }; SLOTS],
             open: None,
+            cells: None,
             shown: None,
         }
     }
@@ -162,7 +166,7 @@ impl Decoder {
             return Err(Error::TooLarge);
         }
         let settings = Settings::new(sequence.clone(), *header, &self.kept, self.threads)?;
-        let frame = Frame::new(&settings)?;
+        let frame = Frame::new(&settings, self.cells.take())?;
         self.open = Some(Box::new(Open {
             settings,
             frame,
@@ -198,13 +202,19 @@ impl Decoder {
         let shown = settings.header.shown;
         let refresh = settings.header.refresh;
         if last || refresh == 0 {
+            self.cells = Some(frame.cells);
             if shown {
                 let planes = Arc::new(frame.planes);
                 self.shown = Some(still(&settings.sequence, &settings.header, planes)?);
             }
             return Ok(());
         }
-        let reference = Arc::new(Reference::new(settings, frame, statistics)?);
+        let reference = Arc::new(Reference::new(
+            settings,
+            (&frame.cells, frame.planes),
+            statistics,
+        )?);
+        self.cells = Some(frame.cells);
         if shown {
             self.shown = Some(reference.show()?);
         }

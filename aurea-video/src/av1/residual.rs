@@ -135,7 +135,7 @@ impl Tile<'_> {
         if row >= self.settings.rows || column >= self.settings.columns {
             return Ok(());
         }
-        let whole = self.frame.cells.at(column, row).transform;
+        let whole = self.frame.cells.transform(column, row);
         if block.across <= whole.across && block.down <= whole.down {
             let transform = Transform::new(block.across, block.down);
             return self.read_transform(plan, 0, (column, row), transform);

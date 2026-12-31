@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use core::array;
 use core::ops::Range;
 
-use super::frame::{Cell, Frame, Settings};
+use super::cells::Cells;
+use super::frame::{Frame, Settings};
 use super::header::CdefStrength;
 use crate::Error;
 use crate::common::crew::each;
@@ -139,7 +140,7 @@ pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error
 fn filter_rows(
     settings: &Settings,
     sets: &Grid<Option<u8>>,
-    cells: &Grid<Cell>,
+    cells: &Cells,
     rows: Range<usize>,
     parts: &mut [Part<'_>],
 ) -> Result<(), Error> {

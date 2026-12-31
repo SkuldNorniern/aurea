@@ -1,7 +1,7 @@
 //! Where the blocks of the references were going at the time of a frame (7.9 and 7.19 of the
 //! specification).
 
-use super::super::frame::Cell;
+use super::super::cells::Cells;
 use super::super::header::{Clock, FrameHeader};
 use super::super::reference::Reference;
 use super::Scale;
@@ -51,7 +51,7 @@ impl Path {
 
 /// What a frame leaves for the paths of others, for each 8 by 8 samples.
 pub(in super::super) fn paths(
-    cells: &Grid<Cell>,
+    cells: &Cells,
     header: &FrameHeader,
     clock: Clock,
 ) -> Result<Grid<Path>, Error> {
@@ -60,12 +60,12 @@ pub(in super::super) fn paths(
     let since = header
         .orders
         .map(|order| clock.distance(header.order, order));
-    let mut paths = Grid::new((cells.columns / 2, cells.rows() / 2), Path::default())?;
+    let mut paths = Grid::new((cells.columns() / 2, cells.rows() / 2), Path::default())?;
     if header.is_intra() {
         return Ok(paths);
     }
     for row in 0..cells.rows() / 2 {
-        for column in 0..cells.columns / 2 {
+        for column in 0..cells.columns() / 2 {
             let cell = cells.at(2 * column + 1, 2 * row + 1);
             for (&reference, vector) in cell.references.iter().zip(cell.vectors) {
                 let Some(frames) = known(&since, reference) else {

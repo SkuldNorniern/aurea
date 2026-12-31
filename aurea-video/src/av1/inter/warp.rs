@@ -228,8 +228,8 @@ impl Tile<'_> {
         if !self.is_inside(column, row) {
             return None;
         }
-        let cell = self.frame.cells.at(column, row);
-        let same = cell.known && cell.references == [current.inter.references[0], -1];
+        let cell = self.frame.cells.known(column, row)?;
+        let same = cell.references == [current.inter.references[0], -1];
         if !same || paths.seen >= MOST {
             return Some(cell);
         }
